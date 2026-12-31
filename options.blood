@@ -164,6 +164,7 @@ priv fn pools_path(o: PoolOptions) -> str fails { Error } {
     if o.cursor is .Some(cursor) { q_add(mut q, "cursor", cursor) }
     if o.ascending { q_add(mut q, "sort", "asc") }
     q_add(mut q, "limit", "${o.limit}")
+    q_add(mut q, "detailed", "true") // without it rows carry addresses, no names
     q_add_f64(mut q, "volume_usd_24h_min", o.min_volume_usd_24h)
     q_add_f64(mut q, "liquidity_usd_min", o.min_liquidity_usd)
     q_add_u64(mut q, "txns_24h_min", o.min_transactions_24h)
@@ -178,6 +179,7 @@ priv fn tokens_path(o: TokenOptions) -> str fails { Error } {
     if o.cursor is .Some(cursor) { q_add(mut q, "cursor", cursor) }
     if o.ascending { q_add(mut q, "sort", "asc") }
     q_add(mut q, "limit", "${o.limit}")
+    q_add(mut q, "detailed", "true") // without it rows carry addresses, no names
     q_add_f64(mut q, "volume_usd_24h_min", o.min_volume_usd_24h)
     q_add_f64(mut q, "liquidity_usd_min", o.min_liquidity_usd)
     q_add_u64(mut q, "txns_24h_min", o.min_transactions_24h)

@@ -28,14 +28,14 @@ priv struct DexesBody { dexes: Vec<Dex> }
 /// Trading over one window, such as the last 24 hours.
 @derive(std.Json, std.Eq, std.Show)
 pub struct Activity {
-    pub volume_usd: Option<f64>,
-    pub buy_usd: Option<f64>,
-    pub sell_usd: Option<f64>,
-    pub buys: Option<u64>,
-    pub sells: Option<u64>,
-    pub txns: Option<u64>,
+    pub volume_usd: Option<f64> = Option.None,
+    pub buy_usd: Option<f64> = Option.None,
+    pub sell_usd: Option<f64> = Option.None,
+    pub buys: Option<u64> = Option.None,
+    pub sells: Option<u64> = Option.None,
+    pub txns: Option<u64> = Option.None,
     /// Price change over the window, in percent.
-    pub last_price_usd_change: Option<f64>,
+    pub last_price_usd_change: Option<f64> = Option.None,
 }
 
 @derive(std.Json, std.Eq, std.Show)
@@ -44,15 +44,15 @@ pub struct PoolToken {
     pub chain: str = "",
     pub name: str = "",
     pub symbol: str = "",
-    pub decimals: Option<u64>,
-    pub fdv: Option<f64>,
+    pub decimals: Option<u64> = Option.None,
+    pub fdv: Option<f64> = Option.None,
 }
 
 @derive(std.Json, std.Eq, std.Show)
 pub struct Reserve {
     pub token_id: str,
-    pub reserve: Option<f64>,
-    pub reserve_usd: Option<f64>,
+    pub reserve: Option<f64> = Option.None,
+    pub reserve_usd: Option<f64> = Option.None,
 }
 
 @derive(std.Json, std.Eq, std.Show)
@@ -64,12 +64,12 @@ pub struct Pool {
     pub base_token_id: str = "",
     pub quote_token_id: str = "",
     pub created_at: str = "",
-    pub fee: Option<f64>,
+    pub fee: Option<f64> = Option.None,
     pub tokens: Vec<PoolToken> = [],
     pub token_reserves: Vec<Reserve> = [],
-    pub liquidity_usd: Option<f64>,
-    pub last_price: Option<f64>,
-    pub last_price_usd: Option<f64>,
+    pub liquidity_usd: Option<f64> = Option.None,
+    pub last_price: Option<f64> = Option.None,
+    pub last_price_usd: Option<f64> = Option.None,
     pub price_time: str = "",
     @std.Json(rename: "24h") pub h24: Option<Activity>,
     @std.Json(rename: "6h") pub h6: Option<Activity>,
@@ -81,10 +81,10 @@ pub struct Pool {
 
 @derive(std.Json, std.Eq, std.Show)
 pub struct TokenSummary {
-    pub price_usd: Option<f64>,
-    pub fdv: Option<f64>,
-    pub liquidity_usd: Option<f64>,
-    pub pools: Option<u64>,
+    pub price_usd: Option<f64> = Option.None,
+    pub fdv: Option<f64> = Option.None,
+    pub liquidity_usd: Option<f64> = Option.None,
+    pub pools: Option<u64> = Option.None,
     @std.Json(rename: "24h") pub h24: Option<Activity>,
     @std.Json(rename: "6h") pub h6: Option<Activity>,
     @std.Json(rename: "1h") pub h1: Option<Activity>,
@@ -99,12 +99,12 @@ pub struct Token {
     pub name: str,
     pub symbol: str,
     pub chain: str,
-    pub decimals: Option<u64>,
-    pub total_supply: Option<f64>,
+    pub decimals: Option<u64> = Option.None,
+    pub total_supply: Option<f64> = Option.None,
     pub description: str = "",
     pub website: str = "",
     pub added_at: str = "",
-    pub summary: Option<TokenSummary>,
+    pub summary: Option<TokenSummary> = Option.None,
 }
 
 /// One row of a pool search.
@@ -115,18 +115,18 @@ pub struct PoolRow {
     pub dex_id: str,
     pub dex_name: str = "",
     pub created_at: str = "",
-    pub price_usd: Option<f64>,
-    pub liquidity_usd: Option<f64>,
-    pub volume_usd_24h: Option<f64>,
-    pub volume_usd_7d: Option<f64>,
-    pub volume_usd_30d: Option<f64>,
-    pub transactions_24h: Option<u64>,
-    pub price_change_percentage_5m: Option<f64>,
-    pub price_change_percentage_1h: Option<f64>,
-    pub price_change_percentage_6h: Option<f64>,
-    pub price_change_percentage_24h: Option<f64>,
-    pub price_change_percentage_48h: Option<f64>,
-    pub fee: Option<f64>,
+    pub price_usd: Option<f64> = Option.None,
+    pub liquidity_usd: Option<f64> = Option.None,
+    pub volume_usd_24h: Option<f64> = Option.None,
+    pub volume_usd_7d: Option<f64> = Option.None,
+    pub volume_usd_30d: Option<f64> = Option.None,
+    pub transactions_24h: Option<u64> = Option.None,
+    pub price_change_percentage_5m: Option<f64> = Option.None,
+    pub price_change_percentage_1h: Option<f64> = Option.None,
+    pub price_change_percentage_6h: Option<f64> = Option.None,
+    pub price_change_percentage_24h: Option<f64> = Option.None,
+    pub price_change_percentage_48h: Option<f64> = Option.None,
+    pub fee: Option<f64> = Option.None,
     pub tokens: Vec<PoolToken> = [],
 }
 
@@ -135,7 +135,7 @@ pub struct PoolPage {
     pub results: Vec<PoolRow>,
     pub has_next_page: bool = false,
     /// Pass it as `cursor` to read the next page, and change nothing else in the query.
-    pub next_cursor: Option<str>,
+    pub next_cursor: Option<str> = Option.None,
 }
 
 /// One row of a token search.
@@ -143,22 +143,25 @@ pub struct PoolPage {
 pub struct TokenRow {
     pub chain: str,
     pub address: str,
+    pub name: str = "",
+    pub symbol: str = "",
+    pub decimals: Option<u64> = Option.None,
     pub created_at: str = "",
-    pub price_usd: Option<f64>,
-    pub price_change_percentage_24h: Option<f64>,
-    pub liquidity_usd: Option<f64>,
-    pub volume_usd_24h: Option<f64>,
-    pub volume_usd_7d: Option<f64>,
-    pub volume_usd_30d: Option<f64>,
-    pub fdv_usd: Option<f64>,
-    pub txns_24h: Option<u64>,
+    pub price_usd: Option<f64> = Option.None,
+    pub price_change_percentage_24h: Option<f64> = Option.None,
+    pub liquidity_usd: Option<f64> = Option.None,
+    pub volume_usd_24h: Option<f64> = Option.None,
+    pub volume_usd_7d: Option<f64> = Option.None,
+    pub volume_usd_30d: Option<f64> = Option.None,
+    pub fdv_usd: Option<f64> = Option.None,
+    pub txns_24h: Option<u64> = Option.None,
 }
 
 @derive(std.Json, std.Eq, std.Show)
 pub struct TokenPage {
     pub results: Vec<TokenRow>,
     pub has_next_page: bool = false,
-    pub next_cursor: Option<str>,
+    pub next_cursor: Option<str> = Option.None,
 }
 
 @derive(std.Json, std.Eq, std.Show)
@@ -167,10 +170,10 @@ pub struct TokenMatch {
     pub name: str,
     pub symbol: str,
     pub chain: str,
-    pub price_usd: Option<f64>,
-    pub liquidity_usd: Option<f64>,
-    pub volume_usd: Option<f64>,
-    pub price_usd_change: Option<f64>,
+    pub price_usd: Option<f64> = Option.None,
+    pub liquidity_usd: Option<f64> = Option.None,
+    pub volume_usd: Option<f64> = Option.None,
+    pub price_usd_change: Option<f64> = Option.None,
 }
 
 @derive(std.Json, std.Eq, std.Show)
@@ -179,9 +182,9 @@ pub struct PoolMatch {
     pub chain: str,
     pub dex_id: str,
     pub dex_name: str = "",
-    pub price_usd: Option<f64>,
-    pub volume_usd: Option<f64>,
-    pub transactions: Option<u64>,
+    pub price_usd: Option<f64> = Option.None,
+    pub volume_usd: Option<f64> = Option.None,
+    pub transactions: Option<u64> = Option.None,
     pub tokens: Vec<PoolToken> = [],
 }
 
@@ -197,7 +200,7 @@ pub struct Matches {
 pub struct Price {
     pub chain: str,
     pub id: str,
-    pub price_usd: Option<f64>,
+    pub price_usd: Option<f64> = Option.None,
     pub last_updated: str = "",
 }
 
@@ -243,8 +246,8 @@ pub struct Stats {
 @derive(std.Json, std.Eq, std.Show)
 pub struct Usage {
     pub plan: str,
-    pub requests_used: Option<u64>,
-    pub requests_left: Option<u64>,
+    pub requests_used: Option<u64> = Option.None,
+    pub requests_left: Option<u64> = Option.None,
     pub period_started_at: str = "",
     pub period_ends_at: str = "",
 }

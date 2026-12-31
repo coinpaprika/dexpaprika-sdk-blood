@@ -9,8 +9,13 @@ pub fn main() -> u8 fails { std.sys.IoError } {
     provide { tls.awslc.Sys, tls.awslc.Live, http.Client.Host, dexpaprika.Api.Live(dexpaprika.Config.new()) } {
         let page = busiest(std.os.args()) catch { e => { std.sys.Stdio.eprintln("$e"); return 1 } }
         for row in page.results {
+            let pair = ""
+            for token in row.tokens {
+                if !pair.is_empty() { pair.push("/") }
+                pair.push(token.symbol)
+            }
             let volume = (row.volume_usd_24h ?? 0.0).to_u64()
-            std.sys.Stdio.write_out("${row.chain}  ${row.dex_name}  $$$volume  ${row.id}\n")?
+            std.sys.Stdio.write_out("${row.chain}  $pair  ${row.dex_name}  $$$volume in 24h\n")?
         }
         0
     }

@@ -11,7 +11,7 @@ pub const STREAMING_URL: str = "https://streaming.dexpaprika.com"
 pub const API_PRO_URL: str = "https://api-pro.dexpaprika.com"
 pub const STREAMING_PRO_URL: str = "https://streaming-pro.dexpaprika.com"
 
-pub const VERSION: str = "0.1.0"
+pub const VERSION: str = "0.1.1"
 
 /// Which hosts to call and with which key. The key is redacted, so printing it shows no secret.
 pub struct Config {

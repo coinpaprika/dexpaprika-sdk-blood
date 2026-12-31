@@ -22,10 +22,10 @@ test "a pool decodes with null, missing and unknown fields" {
 
 test "one network has its own search endpoint, several share one" {
     let one = pools_path(PoolOptions { networks: ["base"], order: .CreatedAt, ascending: true, limit: 5, dex: .Some("a&b") })?
-    assert one == "/networks/base/pools/search?order_by=created_at&dex_name=a%26b&sort=asc&limit=5"
+    assert one == "/networks/base/pools/search?order_by=created_at&dex_name=a%26b&sort=asc&limit=5&detailed=true"
     let two = tokens_path(TokenOptions { networks: ["solana", "base"], order: .Fdv, min_liquidity_usd: .Some(1000.0), created_after: .Some(Time.days_ago(2)) })?
-    assert two == "/tokens/search?order_by=fdv_usd&limit=10&liquidity_usd_min=1000.0&created_after=-172800s&chains=solana%2Cbase"
-    assert pools_path(PoolOptions {})? == "/pools/search?order_by=volume_usd_24h&limit=10"
+    assert two == "/tokens/search?order_by=fdv_usd&limit=10&detailed=true&liquidity_usd_min=1000.0&created_after=-172800s&chains=solana%2Cbase"
+    assert pools_path(PoolOptions {})? == "/pools/search?order_by=volume_usd_24h&limit=10&detailed=true"
 }
 
 test "candle and indicator requests" {
@@ -101,10 +101,18 @@ test "an HTML error page is not echoed" {
     }
 }
 
+test "a token row has a name and a symbol" {
+    provide { http.Client.Stub(.empty()), Api.Live(Config.new()) } {
+        http.ClientStubCtrl.on_get("/networks/base/tokens/search", 200, r#"{"results":[{"chain":"base","address":"0xa","price_usd":1.5,"name":"Wrapped Ether","symbol":"WETH","decimals":18}],"has_next_page":false}"#)
+        let row = Api.tokens(networks: ["base"])?.results[0].clone()
+        assert row.symbol == "WETH" && row.name == "Wrapped Ether" && row.decimals == .Some(18)
+    }
+}
+
 test "each_pool follows the cursor and stops on request" {
     provide { http.Client.Stub(.empty()), Api.Live(Config.new()) } {
-        http.ClientStubCtrl.on(.Get, .Target { target: "/pools/search?order_by=volume_usd_24h&limit=10" }, 200, r#"{"results":[{"id":"a","chain":"x","dex_id":"d"},{"id":"b","chain":"x","dex_id":"d"}],"has_next_page":true,"next_cursor":"c2"}"#)
-        http.ClientStubCtrl.on(.Get, .Target { target: "/pools/search?order_by=volume_usd_24h&cursor=c2&limit=10" }, 200, r#"{"results":[{"id":"c","chain":"x","dex_id":"d"}],"has_next_page":false,"next_cursor":""}"#)
+        http.ClientStubCtrl.on(.Get, .Target { target: "/pools/search?order_by=volume_usd_24h&limit=10&detailed=true" }, 200, r#"{"results":[{"id":"a","chain":"x","dex_id":"d"},{"id":"b","chain":"x","dex_id":"d"}],"has_next_page":true,"next_cursor":"c2"}"#)
+        http.ClientStubCtrl.on(.Get, .Target { target: "/pools/search?order_by=volume_usd_24h&cursor=c2&limit=10&detailed=true" }, 200, r#"{"results":[{"id":"c","chain":"x","dex_id":"d"}],"has_next_page":false,"next_cursor":""}"#)
         let ids: Vec<str> = []
         assert each_pool(PoolOptions {}) { p => ids.push(p.id.clone()); true }? == 3
         assert ids == ["a", "b", "c"]

@@ -1,21 +1,38 @@
+![DexPaprika Blood SDK](assets/banner.png)
+
+[![CI](https://github.com/coinpaprika/dexpaprika-sdk-blood/actions/workflows/ci.yml/badge.svg)](https://github.com/coinpaprika/dexpaprika-sdk-blood/actions/workflows/ci.yml) [![Release](https://img.shields.io/github/v/tag/coinpaprika/dexpaprika-sdk-blood?label=release&color=00c45a)](https://github.com/coinpaprika/dexpaprika-sdk-blood/releases) [![Blood 0.0.28](https://img.shields.io/badge/Blood-0.0.28-b3122b)](https://blood-lang.org) [![MIT](https://img.shields.io/badge/license-MIT-555)](LICENSE)
+
 # DexPaprika SDK for Blood
 
-DEX pools, tokens, prices, candles and live price streams across 35 blockchains, for programs written in [Blood](https://blood-lang.org). You can start without an API key.
+DEX pools, tokens, prices, candles, indicators and live prices across 35 blockchains, for programs written in [Blood](https://blood-lang.org). You can start without an API key.
 
-> Blood is early pre-alpha and changes between releases, so this package does too. It is built and tested with Blood 0.0.28, on macOS (Apple silicon) and Linux. Pin a tag, and don't put it in production yet.
+![Terminal: a Blood program lists busy pools on Base with their RSI, another is compiled and prints the live SOL price](assets/demo.gif)
 
-## Install
+**Using a coding agent?** Paste this:
 
-Blood packages come straight from Git tags. Add this to `package.blood`, then run `blood pkg lock`:
+```text
+Use the DexPaprika SDK for Blood: https://github.com/coinpaprika/dexpaprika-sdk-blood
+Read its AGENTS.md first.
+```
 
-```blood
+> [!WARNING]
+> Blood is early pre-alpha and changes between releases, so this package does too. It is tested with Blood 0.0.28 on macOS (Apple silicon) and Linux. Pin a tag, and don't use it in production yet.
+
+## Quick start
+
+**1.** Put this in `package.blood` and run `blood pkg lock`:
+
+```rust
 Package {
     name: "app"
     entry: "app.main"
     deps: [
         Dep {
             name: "dexpaprika"
-            source: .Git { url: "https://github.com/coinpaprika/dexpaprika-sdk-blood.git", tag: "v0.1.0" }
+            source: .Git {
+                url: "https://github.com/coinpaprika/dexpaprika-sdk-blood.git"
+                tag: "v0.1.1"
+            }
             caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler]
         }
         Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
@@ -29,13 +46,11 @@ Package {
 }
 ```
 
-The capabilities are the ones Blood's own `http` package asks for. This package opens no sockets and reads no files by itself: it only calls the `http.Client` you provide.
+The capabilities are the ones Blood's own `http` package asks for. This package opens no sockets and reads no files: it calls the `http.Client` you provide.
 
-## Quick start
+**2.** Put this in `main.blood` and run `blood run app.main`:
 
-A function says it needs `dexpaprika.Api`. You choose the key and the transport once, in `main`:
-
-```blood
+```rust
 namespace app
 
 fn price(network: str, address: str) -> Option<f64> needs { dexpaprika.Api } fails { dexpaprika.Error } {
@@ -54,40 +69,51 @@ pub fn main() -> u8 fails { std.sys.IoError } {
 }
 ```
 
-`blood run app.main` prints a line like `WETH: $1634.8978165616634`.
+It prints a line like `WETH: $1634.8978165616634`. A function says it needs `dexpaprika.Api`, and `main` decides once which key and transport it gets.
 
 ## What it covers
 
-| Operation | Returns |
+| Call | What you get |
 | --- | --- |
-| `networks()`, `dexes(network)`, `stats()` | What DexPaprika indexes |
-| `pools(options)`, `tokens(options)` | Pools and tokens by volume, liquidity, age or price change |
+| `pools(...)`, `tokens(...)` | Pools and tokens by volume, liquidity, age or price change, with filters |
 | `pool(network, address)`, `token(network, address)` | One pool or token in full |
-| `prices(network, tokens)` | Prices of several tokens at once (needs a key) |
 | `candles(market)` | OHLCV candles of a pool or a token |
 | `rsi`, `ema`, `vwap`, `macd`, `bollinger` | Indicators of a pool or a token |
-| `search(text)` | Tokens, pools and DEXes by name, symbol or address |
 | `stream_price(...)` | Live price of one token |
-| `usage()` | Plan and remaining quota |
+| `prices(network, tokens)` | Prices of several tokens at once. Needs a key, a free one is enough |
+| `search(text)` | Tokens, pools and DEXes by name, symbol or address |
+| `networks()`, `dexes(network)`, `stats()` | What DexPaprika indexes |
+| `usage()` | Your plan and remaining quota |
 
-Candles and indicators of a token need a Dev plan or higher; those of a pool don't. Pool transactions, and the transaction, reserve and candle streams, aren't wrapped yet. The [API docs](https://docs.dexpaprika.com) describe them.
+Candles and indicators of a token need a Dev plan or higher; those of a pool don't. Pool transactions and the other streams aren't wrapped yet, see the [API docs](https://docs.dexpaprika.com).
 
-## Options
+## Find pools, then look closer
 
-Options are named fields with defaults, and choices are enums, so a wrong interval doesn't compile:
+Options are named and have defaults. Choices are enums, so a wrong interval doesn't compile.
 
-```blood
+```rust
 let page = dexpaprika.Api.pools(
     networks: ["base"],
-    order: .CreatedAt,
-    min_liquidity_usd: .Some(100_000.0),
+    order: .Volume24h,
+    min_volume_usd_24h: .Some(1_000_000.0),
+    min_liquidity_usd: .Some(1_000_000.0),
+    limit: 5,
 )?
-let candles = dexpaprika.Api.candles(.Pool { network: "base", address: page.results[0].id.clone() }, interval: .M15, limit: 96)?
+let market = dexpaprika.Market.Pool { network: "base", address: page.results[0].id.clone() }
+let rsi = dexpaprika.Api.rsi(market, interval: .H1, period: .Some(14))?
+let candles = dexpaprika.Api.candles(market, interval: .M15, limit: 96)?
 ```
+
+Points and candles come oldest first. A pool too young for the period you ask for fails with status 400. [`examples/screen.blood`](examples/screen.blood) is the full program from the recording, with that case handled.
+
+Anyone can create a pool on a DEX, so filter by volume as well as liquidity.
+
+<details>
+<summary><b>Read more than one page</b></summary>
 
 `each_pool` and `each_token` read page after page. Return `false` to stop:
 
-```blood
+```rust
 let options = dexpaprika.PoolOptions { networks: ["base"], limit: 100 }
 let count = dexpaprika.each_pool(move options) { pool =>
     std.sys.Stdio.eprintln(pool.id)
@@ -97,9 +123,11 @@ let count = dexpaprika.each_pool(move options) { pool =>
 
 Paging needs an API key, and your plan sets how many pages you can read.
 
+</details>
+
 ## Live prices
 
-```blood
+```rust
 let sol = "So11111111111111111111111111111111111111112"
 let updates = dexpaprika.Api.stream_price("solana", sol, .Some(10)) { tick =>
     std.sys.Stdio.eprintln("${tick.timestamp}  $$${tick.price}")
@@ -111,24 +139,31 @@ Without a key you can stream a set of preview tokens, SOL among them. A free key
 
 ## API keys
 
-- `Config.new()`: no key
-- `Config.with_key(key)`: a free key from [console.dexpaprika.com](https://console.dexpaprika.com), which raises the limits
-- `Config.pro(key)`: a Dev, Pro or Enterprise key. These plans have their own hosts, and `Config.pro` uses them.
+| Config | For |
+| --- | --- |
+| `Config.new()` | No key |
+| `Config.with_key(key)` | A free key from [console.dexpaprika.com](https://console.dexpaprika.com), which raises the limits |
+| `Config.pro(key)` | A Dev, Pro or Enterprise key. It also switches to the hosts of these plans |
 
-Plans and current limits are on the [pricing page](https://dexpaprika.com/api/pricing).
+Current limits are on the [pricing page](https://dexpaprika.com/api/pricing).
 
 ## Errors and retries
 
-Every call fails with one type, `dexpaprika.Error`. Print it with `"$e"`, ask `e.status()` or `e.is_retryable()`, or match on it:
+Every call fails with `dexpaprika.Error`. Print it with `"$e"`, ask `e.status()` or `e.is_retryable()`, or match on it:
 
-- `Api { refusal }`: the API answered with an error. `refusal` holds `status`, `code` (such as `not_found` or `plan_required`), `message`, and when they apply `param`, `required_tier` and `retry_after`.
-- `BadInput { value }`: the network or address was empty, `.` or `..`, so nothing was sent.
-- `Http { err }`: no usable answer, because of DNS, TLS, a timeout or a body that didn't decode.
-- `NotProvided { operation }`: a test layer left this operation out.
+| Error | When |
+| --- | --- |
+| `Api { refusal }` | The API said no. `refusal` has `status`, `code`, `message` and, when they apply, `param`, `required_tier`, `retry_after` |
+| `BadInput { value }` | The network or address was empty, `.` or `..`. Nothing was sent |
+| `Http { err }` | DNS, TLS, a timeout, or a body that didn't decode |
+| `NotProvided { operation }` | A test layer left this call out |
 
-This package doesn't retry by itself. Blood's `http` has a layer for that, which also respects `Retry-After`. Put it before `Api.Live`:
+<details>
+<summary><b>Retry automatically</b></summary>
 
-```blood
+Blood's `http` has a layer for that, which also respects `Retry-After`. Put it before `Api.Live`:
+
+```rust
 provide {
     tls.awslc.Sys,
     tls.awslc.Live,
@@ -140,22 +175,35 @@ provide {
 }
 ```
 
-## Testing your code
+</details>
 
-Write a layer with only the operations your code uses. No network and no JSON:
+## Test your code offline
 
-```blood
+Write a layer with only the calls your code uses, and only the fields it reads. No network, no JSON:
+
+```rust
 layer Fixed: dexpaprika.Api {
-    fn stats() -> dexpaprika.Stats fails { dexpaprika.Error } {
-        dexpaprika.Stats { chains: 35, factories: 1, pools: 2, tokens: 3 }
+    fn pools(options: dexpaprika.PoolOptions) -> dexpaprika.PoolPage fails { dexpaprika.Error } {
+        let pool = dexpaprika.PoolRow { id: "0xpool", chain: "base", dex_id: "uniswap_v3", volume_usd_24h: .Some(5.0) }
+        dexpaprika.PoolPage { results: [pool] }
     }
 }
 
-test "reads the chain count" {
+test "finds the busiest pool" {
     provide { Fixed } {
-        assert dexpaprika.Api.stats()?.chains == 35
+        assert dexpaprika.Api.pools(networks: ["base"])?.results[0].id == "0xpool"
     }
 }
+```
+
+## Run the examples
+
+```bash
+git clone https://github.com/coinpaprika/dexpaprika-sdk-blood && cd dexpaprika-sdk-blood
+blood run examples.screen.main -- base  # busy pools and their RSI
+blood run examples.pools.main -- base   # busiest pools
+blood run examples.price.main           # live SOL price
+blood run examples.check.main           # every endpoint once
 ```
 
 ## Security
@@ -165,15 +213,6 @@ test "reads the chain count" {
 - Token names and symbols are written by whoever deployed the token. Escape them before you put them in HTML, a terminal or a prompt.
 
 Report a vulnerability as described in [SECURITY.md](SECURITY.md).
-
-## Examples
-
-```bash
-git clone https://github.com/coinpaprika/dexpaprika-sdk-blood && cd dexpaprika-sdk-blood
-blood run examples.pools.main -- base   # busiest pools on a network
-blood run examples.price.main           # live SOL price
-blood run examples.check.main           # every endpoint once
-```
 
 ## Links
 

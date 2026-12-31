@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.1
+
+- Pool and token search results carry names and symbols. Before, a pool's tokens and every token row had an address only.
+- Optional fields of the result types default to `Option.None`, so a test row needs only the fields it uses.
+- New example: `examples/screen.blood`, busy pools and their RSI.
+- `AGENTS.md` lists every call, option and type for coding agents.
+
 ## 0.1.0
 
 First release, for Blood 0.0.28.

@@ -1,0 +1,35 @@
+/// Busy pools on one network, then the RSI of each: `blood run examples.screen.main -- [network]`.
+namespace examples.screen
+
+const DOLLARS: f64 = 1_000_000.0
+
+/// The latest RSI of a pool, or nothing when the pool is too young to have one.
+fn latest_rsi(pool: dexpaprika.PoolRow) -> Option<f64> needs { dexpaprika.Api } fails { dexpaprika.Error } {
+    let market = dexpaprika.Market.Pool { network: pool.chain.clone(), address: pool.id.clone() }
+    let points = dexpaprika.Api.rsi(market, interval: .H1, limit: 50, period: .Some(14)) catch {
+        // 400 means fewer candles than the period needs.
+        e => { if e.status() == .Some(400) { return .None }; fail e }
+    }
+    if points.is_empty() { return .None }
+    .Some(points[points.len() - 1].value) // oldest first, so the last one is current
+}
+
+pub fn main() -> u8 fails { std.sys.IoError } {
+    provide { tls.awslc.Sys, tls.awslc.Live, http.Client.Host, dexpaprika.Api.Live(dexpaprika.Config.new()) } {
+        let args = std.os.args()
+        let network = if args.len() > 0 { args[0].clone() } else { "base" }
+        let page = dexpaprika.Api.pools(
+            networks: [network],
+            order: .Volume24h,
+            min_volume_usd_24h: .Some(DOLLARS),
+            min_liquidity_usd: .Some(DOLLARS),
+            limit: 5,
+        ) catch { e => { std.sys.Stdio.eprintln("$e"); return 1 } }
+        for pool in page.results {
+            let rsi = latest_rsi(pool) catch { e => { std.sys.Stdio.eprintln("$e"); return 1 } }
+            let shown = if rsi is .Some(r) { "${r.to_u64()}" } else { "none yet" }
+            std.sys.Stdio.write_out("${pool.tokens[0].symbol}/${pool.tokens[1].symbol}  ${pool.dex_name}  RSI $shown\n")?
+        }
+        0
+    }
+}
