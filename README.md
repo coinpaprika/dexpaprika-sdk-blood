@@ -108,6 +108,7 @@ A free key from [console.dexpaprika.com](https://console.dexpaprika.com) raises 
 Every call fails with one type, `dexpaprika.Error`:
 
 - `Api { status, code, message, required_tier }`: the API answered with an error. `code` is machine-readable, such as `not_found`, `invalid_param` or `plan_required`.
+- `BadInput { value }`: the network or address was empty, `.` or `..`, so nothing was sent.
 - `Http { err }`: no usable answer, because of DNS, TLS, a timeout or a body that didn't decode.
 
 Print it with `"$e"`, or match on it:
@@ -117,6 +118,14 @@ let pool = dp.pool("base", address) catch {
     e => { if e.status() is .Some(404) { return }; fail e }
 }
 ```
+
+## Security
+
+- TLS certificates are checked, and plain `http://` is refused, by Blood's `http.Client.Host`. It follows no redirects, so your key goes only to the host you set.
+- Error text never contains your key, and control characters are stripped from it.
+- Token names and symbols are written by whoever deployed the token. Escape them before you put them in HTML, a terminal or a prompt.
+
+Report a vulnerability as described in [SECURITY.md](SECURITY.md).
 
 ## Testing your code
 

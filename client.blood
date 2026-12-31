@@ -39,6 +39,8 @@ pub enum Error {
     /// `not_found`, `invalid_param` or `plan_required`, and `required_tier` is set when a paid plan
     /// is needed.
     Api { status: u16, code: str, message: str, required_tier: str },
+    /// The call was not sent, because a network or an address was empty, `.` or `..`.
+    BadInput { value: str },
     /// No usable answer: DNS, TLS, timeout, or a body that does not decode.
     Http { err: http.ClientError },
 }
@@ -46,7 +48,8 @@ pub enum Error {
 /// One line for a log or a terminal.
 pub fn Error.describe(e: Error) -> str {
     match e {
-        Error.Api { status, code, message, .. } => "DexPaprika answered $status $code: $message",
+        Error.Api { status, code, message, .. } => "DexPaprika answered $status ${printable(code)}: ${printable(message)}",
+        Error.BadInput { value } => "'$value' is not a network or an address",
         Error.Http { err } => err.describe(),
     }
 }
@@ -59,6 +62,7 @@ impl std.Show for Error {
 pub fn Error.status(e: Error) -> Option<u16> {
     match e {
         Error.Api { status, .. } => .Some(status),
+        Error.BadInput { .. } => .None,
         Error.Http { err } => err.status(),
     }
 }
@@ -109,10 +113,21 @@ priv fn get<T: std.Json>(c: Client, path: str) -> T needs { http.Client } fails 
     }
 }
 
-/// `s` percent-encoded for one path segment.
-priv fn seg(s: str) -> str {
+/// `s` percent-encoded for one path segment. Dots survive encoding, so `..` would call a different
+/// endpoint than the one asked for.
+priv fn seg(s: str) -> str fails { Error } {
+    if s.is_empty() || s == "." || s == ".." { fail Error.BadInput { value: s.clone() } }
     let r = ""
     std.url.encode_component(mut r, s)
+    r
+}
+
+/// `s` without control characters, which could otherwise rewrite the terminal that prints an error.
+priv fn printable(s: str) -> str {
+    let r = ""
+    for c in s.chars() {
+        if c >= 32 && (c < 127 || c >= 160) { r.push_char(c) }
+    }
     r
 }
 

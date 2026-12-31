@@ -27,7 +27,31 @@ test "search filters become query parameters, and empty ones stay out" {
 }
 
 test "an address cannot leave its path segment" {
-    assert seg("../usage?x=1") == "..%2Fusage%3Fx%3D1"
+    assert seg("../usage?x=1")? == "..%2Fusage%3Fx%3D1"
+    for bad in ["", ".", ".."] {
+        assert (try seg(bad)) is .Err(Error.BadInput { .. })
+    }
+}
+
+test "control characters in an API message are dropped from the error text" {
+    provide { http.Client.Stub(.empty()) } {
+        http.ClientStubCtrl.on_get("/stats", 400, r#"{"error":"x","message":"\u001b[2J\u009bzażółć"}"#)
+        let .Err(e) = try Client.new().stats() else { assert false; return }
+        assert "$e" == "DexPaprika answered 400 x: [2Jzażółć"
+    }
+}
+
+test "an error for a refused key does not show the key" {
+    let .Err(e) = try request(Client.with_key("api_abc\r\nX: 1"), "https://api.dexpaprika.com/usage") else { assert false; return }
+    assert !"$e".contains("api_abc")
+}
+
+test "a decode error shows neither the body nor the key" {
+    provide { http.Client.Stub(.empty()) } {
+        http.ClientStubCtrl.on_get("/usage", 200, r#"{"plan":5,"email":"someone@example.com"}"#)
+        let .Err(e) = try Client.with_key("api_abc").usage() else { assert false; return }
+        assert !"$e".contains("someone@") && !"$e".contains("api_abc")
+    }
 }
 
 test "the key is the whole Authorization value" {

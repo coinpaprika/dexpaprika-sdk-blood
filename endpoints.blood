@@ -8,17 +8,17 @@ pub fn Client.networks(c: Client) -> Vec<Network> needs { http.Client } fails { 
 
 /// DEXes on one network. `page` starts at 1.
 pub fn Client.dexes(c: Client, network: str, page: u64 = 1, limit: u64 = 50) -> Dexes needs { http.Client } fails { Error } {
-    get<Dexes>(c, "/networks/${seg(network)}/dexes?page=$page&limit=$limit")?
+    get<Dexes>(c, "/networks/${seg(network)?}/dexes?page=$page&limit=$limit")?
 }
 
 /// One pool with its tokens, reserves, price and activity.
 pub fn Client.pool(c: Client, network: str, address: str) -> Pool needs { http.Client } fails { Error } {
-    get<Pool>(c, "/networks/${seg(network)}/pools/${seg(address)}")?
+    get<Pool>(c, "/networks/${seg(network)?}/pools/${seg(address)?}")?
 }
 
 /// One token with its price and activity across all its pools.
 pub fn Client.token(c: Client, network: str, address: str) -> Token needs { http.Client } fails { Error } {
-    get<Token>(c, "/networks/${seg(network)}/tokens/${seg(address)}")?
+    get<Token>(c, "/networks/${seg(network)?}/tokens/${seg(address)?}")?
 }
 
 /// Tokens, pools and DEXes matching a name, symbol or address.
@@ -32,7 +32,7 @@ pub fn Client.search(c: Client, text: str) -> Found needs { http.Client } fails 
 pub fn Client.prices(c: Client, network: str, tokens: Vec<str>) -> Vec<Price> needs { http.Client } fails { Error } {
     let q = Query {}
     q_add(mut q, "tokens", std.text.join(tokens, ","))
-    get<Vec<Price>>(c, "/networks/${seg(network)}/multi/prices${q.text}")?
+    get<Vec<Price>>(c, "/networks/${seg(network)?}/multi/prices${q.text}")?
 }
 
 /// Totals over everything DexPaprika indexes.
@@ -94,7 +94,7 @@ pub fn Client.pools(c: Client, search: Search = Search {}) -> PoolPage needs { h
 
 /// Pools on one network.
 pub fn Client.pools_on(c: Client, network: str, search: Search = Search {}) -> PoolPage needs { http.Client } fails { Error } {
-    get<PoolPage>(c, "/networks/${seg(network)}/pools/search${search_query(search)}")?
+    get<PoolPage>(c, "/networks/${seg(network)?}/pools/search${search_query(search)}")?
 }
 
 /// Tokens across networks.
@@ -104,7 +104,7 @@ pub fn Client.tokens(c: Client, search: Search = Search {}) -> TokenPage needs {
 
 /// Tokens on one network.
 pub fn Client.tokens_on(c: Client, network: str, search: Search = Search {}) -> TokenPage needs { http.Client } fails { Error } {
-    get<TokenPage>(c, "/networks/${seg(network)}/tokens/search${search_query(search)}")?
+    get<TokenPage>(c, "/networks/${seg(network)?}/tokens/search${search_query(search)}")?
 }
 
 /// Which candles to read. How far back and how fine you can go depends on the plan.
@@ -129,12 +129,12 @@ priv fn Candles.query(s: Candles) -> str {
 
 /// OHLCV candles of one pool.
 pub fn Client.pool_candles(c: Client, network: str, address: str, candles: Candles = Candles {}) -> Vec<Candle> needs { http.Client } fails { Error } {
-    get<Vec<Candle>>(c, "/networks/${seg(network)}/pools/${seg(address)}/ohlcv${candles.query()}")?
+    get<Vec<Candle>>(c, "/networks/${seg(network)?}/pools/${seg(address)?}/ohlcv${candles.query()}")?
 }
 
 /// OHLCV candles of one token across all its pools. Needs a Dev plan or higher.
 pub fn Client.token_candles(c: Client, network: str, address: str, candles: Candles = Candles {}) -> Vec<Candle> needs { http.Client } fails { Error } {
-    get<Vec<Candle>>(c, "/networks/${seg(network)}/tokens/${seg(address)}/ohlcv${candles.query()}")?
+    get<Vec<Candle>>(c, "/networks/${seg(network)?}/tokens/${seg(address)?}/ohlcv${candles.query()}")?
 }
 
 /// Which indicator to compute, from candles of `interval`.
@@ -158,10 +158,10 @@ priv fn IndicatorQuery.query(s: IndicatorQuery) -> str {
 
 /// RSI, EMA, MACD, Bollinger Bands or VWAP of one pool.
 pub fn Client.pool_indicator(c: Client, network: str, address: str, what: IndicatorQuery = IndicatorQuery {}) -> Indicator needs { http.Client } fails { Error } {
-    get<Indicator>(c, "/networks/${seg(network)}/pools/${seg(address)}/indicators${what.query()}")?
+    get<Indicator>(c, "/networks/${seg(network)?}/pools/${seg(address)?}/indicators${what.query()}")?
 }
 
 /// The same indicators for one token. Needs a Dev plan or higher.
 pub fn Client.token_indicator(c: Client, network: str, address: str, what: IndicatorQuery = IndicatorQuery {}) -> Indicator needs { http.Client } fails { Error } {
-    get<Indicator>(c, "/networks/${seg(network)}/tokens/${seg(address)}/indicators${what.query()}")?
+    get<Indicator>(c, "/networks/${seg(network)?}/tokens/${seg(address)?}/indicators${what.query()}")?
 }
