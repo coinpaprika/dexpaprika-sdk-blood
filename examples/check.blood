@@ -1,5 +1,6 @@
 /// Calls every endpoint once and reports what decoded: `blood run examples.check.main`.
-/// Reads `DEXPAPRIKA_API_KEY` when it is set. Endpoints your plan doesn't include answer 403 here.
+/// Reads a free key from `DEXPAPRIKA_API_KEY`, or a Dev, Pro or Enterprise key from
+/// `DEXPAPRIKA_PRO_API_KEY`. Endpoints your plan doesn't include answer 403 here.
 namespace examples.check
 
 const POOL: str = "0x88e6a0c2ddd26feeb64f039a2c41296fcb3f5640"
@@ -18,7 +19,13 @@ priv fn report<T>(name: str, move r: Result<T, dexpaprika.Error>, say: |T| -> st
 
 pub fn main() -> u8 {
     provide { tls.awslc.Sys, tls.awslc.Live, http.Client.Host } {
-        let dp = if std.sys.Env.var("DEXPAPRIKA_API_KEY") is .Some(key) { dexpaprika.Client.with_key(key) } else { dexpaprika.Client.new() }
+        let dp = if std.sys.Env.var("DEXPAPRIKA_PRO_API_KEY") is .Some(key) {
+            dexpaprika.Client.pro(key)
+        } else if std.sys.Env.var("DEXPAPRIKA_API_KEY") is .Some(key) {
+            dexpaprika.Client.with_key(key)
+        } else {
+            dexpaprika.Client.new()
+        }
         let busy = dexpaprika.Search { limit: .Some(20), volume_usd_24h_min: .Some(1_000_000.0), order_by: "liquidity_usd" }
         let bad: u64 = 0
         bad += report("networks", try dp.networks()) { v => "${v.len()} networks" }
@@ -37,6 +44,7 @@ pub fn main() -> u8 {
         bad += report("tokens_on", try dp.tokens_on("solana", busy)) { v => "${v.results.len()} tokens" }
         bad += report("stats", try dp.stats()) { v => "${v.chains} chains" }
         bad += report("usage", try dp.usage()) { v => "plan ${v.plan}" }
+        bad += report("stream_price", try dp.stream_price("ethereum", WETH, .Some(2)) { _ => true }) { v => "$v updates" }
         if bad == 0 { 0 } else { 1 }
     }
 }
