@@ -1,0 +1,136 @@
+/// DexPaprika API client: DEX pools, tokens, prices and candles across every network the API covers.
+///
+/// Every call needs an `http.Client`, so a program picks the transport and a test swaps in
+/// `http.Client.Stub`. Docs: https://docs.dexpaprika.com
+namespace dexpaprika
+
+/// Hosts for keyless callers and free keys.
+pub const API_URL: str = "https://api.dexpaprika.com"
+pub const STREAMING_URL: str = "https://streaming.dexpaprika.com"
+/// Hosts for Dev, Pro and Enterprise keys.
+pub const API_PRO_URL: str = "https://api-pro.dexpaprika.com"
+pub const STREAMING_PRO_URL: str = "https://streaming-pro.dexpaprika.com"
+
+pub const VERSION: str = "0.1.0"
+
+/// Connection settings. Has no `Show`, so a key cannot end up in a log line by accident.
+pub struct Client {
+    pub api_url: str = API_URL,
+    pub streaming_url: str = STREAMING_URL,
+    priv key: Option<str> = Option.None,
+}
+
+/// A client without an API key.
+pub fn Client.new() -> Client { Client {} }
+
+/// A client for a free key from https://console.dexpaprika.com.
+pub fn Client.with_key(key: str) -> Client {
+    Client { key: .Some(key.clone()) }
+}
+
+/// A client for a Dev, Pro or Enterprise key. Those plans have their own hosts.
+pub fn Client.pro(key: str) -> Client {
+    Client { api_url: API_PRO_URL, streaming_url: STREAMING_PRO_URL, key: .Some(key.clone()) }
+}
+
+/// Why a call failed.
+pub enum Error {
+    /// The API answered with an error status. `code` is its machine-readable `error` field, such as
+    /// `not_found`, `invalid_param` or `plan_required`, and `required_tier` is set when a paid plan
+    /// is needed.
+    Api { status: u16, code: str, message: str, required_tier: str },
+    /// No usable answer: DNS, TLS, timeout, or a body that does not decode.
+    Http { err: http.ClientError },
+}
+
+/// One line for a log or a terminal.
+pub fn Error.describe(e: Error) -> str {
+    match e {
+        Error.Api { status, code, message, .. } => "DexPaprika answered $status $code: $message",
+        Error.Http { err } => err.describe(),
+    }
+}
+
+impl std.Show for Error {
+    fn show(e: Self, mut s: str) { s.push(e.describe()) }
+}
+
+/// The HTTP status, when the API answered at all.
+pub fn Error.status(e: Error) -> Option<u16> {
+    match e {
+        Error.Api { status, .. } => .Some(status),
+        Error.Http { err } => err.status(),
+    }
+}
+
+@derive(std.Json)
+priv struct ErrorBody {
+    error: str = "",
+    message: str = "",
+    required_tier: str = "",
+}
+
+priv fn api_error(status: u16, body: [u8]) -> Error {
+    // A proxy in front of the API can answer with HTML. Its body is no use in an error line.
+    let unread = Error.Api { status, code: "", message: "unexpected response body", required_tier: "" }
+    let text = std.text.from_utf8_slice(body) catch { std.Malformed { .. } => return unread }
+    let b = std.json.decode<ErrorBody>(text) catch { std.json.Bad { .. } => return unread }
+    Error.Api { status, code: b.error.clone(), message: b.message.clone(), required_tier: b.required_tier.clone() }
+}
+
+priv fn from_http(err: http.ClientError) -> Error {
+    match err {
+        http.ClientError.Response { status, body, kind, .. } if kind is .Status => api_error(status, body.view_of()),
+        _ => Error.Http { err: err.clone() },
+    }
+}
+
+/// The request for `url`, with the key alone in `Authorization` when there is one.
+priv fn request(c: Client, url: str) -> http.ClientRequest fails { Error } {
+    try {
+        let req = http.ClientRequest.get(url)
+            .with_header("Accept", "application/json")?
+            .with_header("User-Agent", "dexpaprika-sdk-blood/$VERSION")?
+        if c.key is .Some(key) { req.with_header("Authorization", key)? } else { req }
+    } catch {
+        // Only a key with a line break or another control character gets here.
+        err => fail Error.Http { err: http.ClientError.Request {
+            method: .Get, url: url.clone(), kind: .InvalidHeader { err: err.clone() },
+        } }
+    }
+}
+
+priv fn get<T: std.Json>(c: Client, path: str) -> T needs { http.Client } fails { Error } {
+    let req = request(c, "${c.api_url}$path")?
+    try {
+        http.Client.execute(req)?.filter_status_ok()?.json<T>()?
+    } catch {
+        err => fail from_http(err)
+    }
+}
+
+/// `s` percent-encoded for one path segment.
+priv fn seg(s: str) -> str {
+    let r = ""
+    std.url.encode_component(mut r, s)
+    r
+}
+
+/// Query string under construction. Empty values are left out.
+priv struct Query { text: str = "" }
+
+priv fn q_add(mut q: Query, name: str, value: str) {
+    if value.is_empty() { return }
+    q.text.push(if q.text.is_empty() { "?" } else { "&" })
+    std.url.encode_component(mut q.text, name)
+    q.text.push("=")
+    std.url.encode_component(mut q.text, value)
+}
+
+priv fn q_add_u64(mut q: Query, name: str, value: Option<u64>) {
+    if value is .Some(v) { q_add(mut q, name, "$v") }
+}
+
+priv fn q_add_f64(mut q: Query, name: str, value: Option<f64>) {
+    if value is .Some(v) { q_add(mut q, name, "$v") }
+}

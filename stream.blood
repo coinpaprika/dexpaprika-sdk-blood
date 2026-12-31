@@ -1,0 +1,73 @@
+/// Live prices over Server-Sent Events.
+namespace dexpaprika
+
+/// One price update. `price` is the decimal text the API sent, so no digits are lost.
+@derive(std.Json, std.Eq, std.Show)
+pub struct Tick {
+    pub address: str,
+    pub chain: str,
+    pub price: str,
+    /// Unix seconds.
+    pub timestamp: u64,
+    pub block_timestamp: Option<u64>,
+}
+
+/// Calls `on_tick` for each price update of one token until it returns `false`, the server ends the
+/// stream, or `limit` updates have arrived. Updates count against your quota, so set a `limit` while
+/// you try things out.
+///
+/// Without a key only a set of preview tokens streams; others fail with `preview_only`.
+///
+/// Returns how many updates were delivered. It does not reconnect: call it again when it returns.
+pub fn Client.stream_price(c: Client, network: str, address: str, limit: Option<u64>, on_tick: |Tick| -> bool) -> u64 needs { http.Client } fails { Error } {
+    let q = Query {}
+    q_add(mut q, "method", "token_price")
+    q_add(mut q, "chain", network)
+    q_add(mut q, "address", address)
+    q_add_u64(mut q, "limit", limit)
+    let req = request(c, "${c.streaming_url}/sse/prices${q.text}")?.with_timeout(http.ClientTimeout.streaming())
+    let (status, _, body) = (http.Client.open(req) catch { err => fail from_http(err) }).into_parts()
+    defer http.Client.close_body_quiet(move body)
+    if status != 200 {
+        let text = read_all(mut body) catch { err => fail from_http(err) }
+        fail api_error(status, text.view_of())
+    }
+    let parser = http.SseParser.new()
+    let seen: u64 = 0
+    while true {
+        let chunk = http.Client.read_body(mut body, http.CLIENT_READ_CHUNK_BYTES) catch { err => fail from_http(err) }
+        let at: u64 = 0
+        while next_event(mut parser, chunk.data.view_of(), mut at)? is .Some(event) {
+            if event.event == "error" { fail stream_error("stream_error", event.data) }
+            if event.event == "token_price" {
+                seen += 1
+                if !on_tick(tick(event.data)?) { return seen }
+            }
+        }
+        if chunk.done { return seen }
+    }
+    seen
+}
+
+priv fn stream_error(code: str, message: str) -> Error {
+    Error.Api { status: 200, code: code.clone(), message: message.clone(), required_tier: "" }
+}
+
+priv fn next_event(mut parser: http.SseParser, data: [u8], mut at: u64) -> Option<http.SseEvent> fails { Error } {
+    parser.step(data, mut at) catch { http.BadReply { .. } => fail stream_error("bad_event", "the stream sent an event that is too long") }
+}
+
+priv fn tick(data: str) -> Tick fails { Error } {
+    std.json.decode<Tick>(data) catch { std.json.Bad { .. } => fail stream_error("bad_event", "a price update did not decode: $data") }
+}
+
+/// The rest of an error response, up to 64 KiB.
+priv fn read_all(mut body: http.BodyHandle) -> Vec<u8> needs { http.Client } fails { http.ClientError } {
+    let all: Vec<u8> = []
+    while all.len() < 65_536 {
+        let chunk = http.Client.read_body(mut body, http.CLIENT_READ_CHUNK_BYTES)?
+        for b in chunk.data { all.push(b) }
+        if chunk.done { break }
+    }
+    all
+}

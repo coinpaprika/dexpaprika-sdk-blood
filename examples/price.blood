@@ -1,0 +1,19 @@
+/// Live price of one token: `blood run examples.price.main -- [network] [token address]`.
+/// Without arguments it follows SOL. Stops after 10 updates.
+namespace examples.price
+
+const SOL: str = "So11111111111111111111111111111111111111112"
+
+pub fn main() -> u8 {
+    provide { tls.awslc.Sys, tls.awslc.Live, http.Client.Host } {
+        let args = std.os.args()
+        let network = if args.len() > 1 { args[0].clone() } else { "solana" }
+        let address = if args.len() > 1 { args[1].clone() } else { SOL.clone() }
+        let dp = dexpaprika.Client.new()
+        dp.stream_price(network, address, .Some(10)) { tick =>
+            std.sys.Stdio.eprintln("${tick.timestamp}  $$${tick.price}")
+            true
+        } catch { e => { std.sys.Stdio.eprintln("$e"); return 1 } }
+        0
+    }
+}

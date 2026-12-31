@@ -1,0 +1,19 @@
+/// The busiest pools right now: `blood run examples.pools.main -- [network]`.
+namespace examples.pools
+
+fn top(args: Vec<str>) -> dexpaprika.PoolPage needs { http.Client } fails { dexpaprika.Error } {
+    let dp = dexpaprika.Client.new()
+    let search = dexpaprika.Search { limit: .Some(5) }
+    if args.len() > 0 { dp.pools_on(args[0], search)? } else { dp.pools(search)? }
+}
+
+pub fn main() -> u8 fails { std.sys.IoError } {
+    provide { tls.awslc.Sys, tls.awslc.Live, http.Client.Host } {
+        let page = top(std.os.args()) catch { e => { std.sys.Stdio.eprintln("$e"); return 1 } }
+        for row in page.results {
+            let volume = (row.volume_usd_24h ?? 0.0).to_u64()
+            std.sys.Stdio.write_out("${row.chain}  ${row.dex_name}  $$$volume  ${row.id}\n")?
+        }
+        0
+    }
+}

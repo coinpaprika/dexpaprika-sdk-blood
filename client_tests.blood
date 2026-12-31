@@ -1,0 +1,115 @@
+/// Offline tests: `http.Client.Stub` answers instead of the network. The bodies are trimmed copies
+/// of real API answers.
+namespace dexpaprika
+
+const POOL_BODY: str = r#"{"id":"0xpool","chain":"ethereum","dex_id":"uniswap_v3","dex_name":"Uniswap V3","fee":null,"created_at":"2021-05-05T21:42:11Z","tokens":[{"id":"0xa","name":"USD Coin","symbol":"USDC","chain":"ethereum","type":"","decimals":6,"total_supply":8799475683998510645,"fdv":47117019709.42744}],"token_reserves":[{"token_id":"0xa","reserve":9754305814688,"reserve_usd":9759627.42}],"liquidity_usd":60506560.77,"last_price":1633.76,"last_price_usd":1634.65,"price_time":"2026-12-31T12:21:35Z","price_stats":{"high_24h":null},"24h":{"last_price_usd_change":3.48,"volume_usd":39482225.23,"sells":3600,"buys":3482,"txns":7082},"5m":{"last_price_usd_change":null,"volume_usd":0,"txns":0}}"#
+
+test "a pool decodes with null, missing and unknown fields" {
+    provide { http.Client.Stub(.empty()) } {
+        http.ClientStubCtrl.on_get("/networks/ethereum/pools/0xpool", 200, POOL_BODY)
+        let pool = Client.new().pool("ethereum", "0xpool")?
+        assert pool.last_price_usd == .Some(1634.65)
+        assert pool.fee == .None
+        assert pool.tokens[0].symbol == "USDC"
+        let .Some(day) = pool.h24 else { assert false; return }
+        assert day.txns == .Some(7082)
+        let .Some(five) = pool.m5 else { assert false; return }
+        assert five.last_price_usd_change == .None
+        assert five.volume_usd == .Some(0.0)
+        assert pool.h1 == .None
+    }
+}
+
+test "search filters become query parameters, and empty ones stay out" {
+    let s = Search { chains: ["solana", "base"], limit: .Some(5), volume_usd_24h_min: .Some(1000.0), dex_name: "a&b", extra: [("price_usd_max", "2")] }
+    assert search_query(s) == "?chains=solana%2Cbase&limit=5&volume_usd_24h_min=1000.0&dex_name=a%26b&price_usd_max=2"
+    assert search_query(Search {}) == ""
+}
+
+test "an address cannot leave its path segment" {
+    assert seg("../usage?x=1") == "..%2Fusage%3Fx%3D1"
+}
+
+test "the key is the whole Authorization value" {
+    let req = request(Client.with_key("api_abc"), "https://api.dexpaprika.com/usage")?
+    assert req.headers.get("Authorization") == .Some("api_abc")
+}
+
+test "a client without a key sends no Authorization header" {
+    let req = request(Client.new(), "https://api.dexpaprika.com/usage")?
+    assert !req.headers.contains("Authorization")
+}
+
+test "a key with a line break is refused before anything is sent" {
+    let r = try request(Client.with_key("api_abc\r\nX: 1"), "https://api.dexpaprika.com/usage")
+    assert r is .Err(Error.Http { .. })
+}
+
+test "paid keys use the pro hosts" {
+    let c = Client.pro("api_abc")
+    assert c.api_url == "https://api-pro.dexpaprika.com"
+    assert c.streaming_url == "https://streaming-pro.dexpaprika.com"
+}
+
+test "an API refusal keeps its status, code and plan" {
+    provide { http.Client.Stub(.empty()) } {
+        http.ClientStubCtrl.on_get("/networks/solana/tokens/x/ohlcv", 403, r#"{"error":"plan_required","tier":"free","message":"this endpoint requires a Dev or Pro plan","required_tier":"dev","links":{"docs":"https://docs.dexpaprika.com/"}}"#)
+        let r = try Client.new().token_candles("solana", "x")
+        let .Err(e) = r else { assert false; return }
+        assert "$e" == "DexPaprika answered 403 plan_required: this endpoint requires a Dev or Pro plan"
+        assert e is Error.Api { status, code, required_tier, .. } && status == 403 && code == "plan_required" && required_tier == "dev"
+    }
+}
+
+test "an HTML error page is not echoed" {
+    provide { http.Client.Stub(.empty()) } {
+        http.ClientStubCtrl.on_get("/stats", 503, "<html>busy</html>")
+        let .Err(e) = try Client.new().stats() else { assert false; return }
+        assert e.status() == .Some(503)
+        assert !"$e".contains("<html>")
+    }
+}
+
+test "a page carries the cursor for the next one" {
+    provide { http.Client.Stub(.empty()) } {
+        http.ClientStubCtrl.on_get("/networks/solana/pools/search", 200, r#"{"results":[{"id":"p","chain":"solana","dex_id":"orca","price_change_percentage_5m":null,"fee":null}],"has_next_page":true,"next_cursor":"azE.x","query":{"limit":1}}"#)
+        let page = Client.new().pools_on("solana", Search { limit: .Some(1) })?
+        assert page.has_next_page
+        assert page.next_cursor == .Some("azE.x")
+    }
+}
+
+const TICKS: str = "event: token_price\nrequest_id: 0\ndata: {\"address\":\"a\",\"chain\":\"solana\",\"price\":\"61.40477310150458\",\"timestamp\":1,\"token_price\":1}\n\nevent: ping\ndata: {}\n\nevent: token_price\ndata: {\"address\":\"a\",\"chain\":\"solana\",\"price\":\"61.5\",\"timestamp\":2}\n\nevent: token_price\ndata: {\"address\":\"a\",\"chain\":\"solana\",\"price\":\"61.6\",\"timestamp\":3}\n\n"
+
+test "a stream delivers prices across chunk borders and skips pings" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty().with_chunk_size(7)) } {
+        http.ClientStubCtrl.on_get("/sse/prices", 200, TICKS)
+        let seen: Vec<str> = []
+        let n = Client.new().stream_price("solana", "a", .None) { t => seen.push(t.price.clone()); true }?
+        assert n == 3
+        assert seen == ["61.40477310150458", "61.5", "61.6"]
+    }
+}
+
+test "a stream stops when the callback says so" {
+    provide { http.Client.Stub(.empty()) } {
+        http.ClientStubCtrl.on_get("/sse/prices", 200, TICKS)
+        assert Client.new().stream_price("solana", "a", .None) { t => t.timestamp < 2 }? == 2
+    }
+}
+
+test "a refused stream reports the API error" {
+    provide { http.Client.Stub(.empty()) } {
+        http.ClientStubCtrl.on_get("/sse/prices", 400, r#"{"error":"invalid_param","message":"unknown chain","param":"chain"}"#)
+        let .Err(e) = try Client.new().stream_price("nope", "a", .None) { _ => true } else { assert false; return }
+        assert e is Error.Api { code, .. } && code == "invalid_param"
+    }
+}
+
+test "an error event in a stream is a failure" {
+    provide { http.Client.Stub(.empty()) } {
+        http.ClientStubCtrl.on_get("/sse/prices", 200, "event: error\ndata: {\"message\":\"gone\"}\n\n")
+        let .Err(e) = try Client.new().stream_price("solana", "a", .None) { _ => true } else { assert false; return }
+        assert e is Error.Api { code, .. } && code == "stream_error"
+    }
+}

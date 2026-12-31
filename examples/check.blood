@@ -1,0 +1,42 @@
+/// Calls every endpoint once and reports what decoded: `blood run examples.check.main`.
+/// Reads `DEXPAPRIKA_API_KEY` when it is set. Endpoints your plan doesn't include answer 403 here.
+namespace examples.check
+
+const POOL: str = "0x88e6a0c2ddd26feeb64f039a2c41296fcb3f5640"
+const WETH: str = "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2"
+
+priv fn report<T>(name: str, move r: Result<T, dexpaprika.Error>, say: |T| -> str) -> u64 needs { std.sys.Stdio } {
+    match r {
+        .Ok(v) => { std.sys.Stdio.eprintln("ok    $name  ${say(v)}"); 0 }
+        .Err(e) => {
+            std.sys.Stdio.eprintln("fail  $name  $e")
+            // A plan that doesn't include an endpoint is an answer, not a broken client.
+            if e.status() is .Some(s) && (s == 401 || s == 403) { 0 } else { 1 }
+        }
+    }
+}
+
+pub fn main() -> u8 {
+    provide { tls.awslc.Sys, tls.awslc.Live, http.Client.Host } {
+        let dp = if std.sys.Env.var("DEXPAPRIKA_API_KEY") is .Some(key) { dexpaprika.Client.with_key(key) } else { dexpaprika.Client.new() }
+        let busy = dexpaprika.Search { limit: .Some(20), volume_usd_24h_min: .Some(1_000_000.0), order_by: "liquidity_usd" }
+        let bad: u64 = 0
+        bad += report("networks", try dp.networks()) { v => "${v.len()} networks" }
+        bad += report("dexes", try dp.dexes("solana")) { v => "${v.dexes.len()} dexes" }
+        bad += report("pool", try dp.pool("ethereum", POOL)) { v => "$$${v.last_price_usd ?? 0.0}" }
+        bad += report("pool_candles", try dp.pool_candles("ethereum", POOL)) { v => "${v.len()} candles" }
+        bad += report("pool_indicator", try dp.pool_indicator("ethereum", POOL)) { v => "${v.data.len()} points" }
+        bad += report("token", try dp.token("ethereum", WETH)) { v => v.symbol.clone() }
+        bad += report("token_candles", try dp.token_candles("ethereum", WETH)) { v => "${v.len()} candles" }
+        bad += report("token_indicator", try dp.token_indicator("ethereum", WETH)) { v => "${v.data.len()} points" }
+        bad += report("search", try dp.search("bonk")) { v => "${v.tokens.len()} tokens" }
+        bad += report("prices", try dp.prices("ethereum", [WETH.clone()])) { v => "${v.len()} prices" }
+        bad += report("pools", try dp.pools(busy)) { v => "${v.results.len()} pools" }
+        bad += report("pools_on", try dp.pools_on("base", busy)) { v => "${v.results.len()} pools" }
+        bad += report("tokens", try dp.tokens(busy)) { v => "${v.results.len()} tokens" }
+        bad += report("tokens_on", try dp.tokens_on("solana", busy)) { v => "${v.results.len()} tokens" }
+        bad += report("stats", try dp.stats()) { v => "${v.chains} chains" }
+        bad += report("usage", try dp.usage()) { v => "plan ${v.plan}" }
+        if bad == 0 { 0 } else { 1 }
+    }
+}

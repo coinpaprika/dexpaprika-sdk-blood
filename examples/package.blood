@@ -1,0 +1,11 @@
+/// Runnable programs. They live apart from the library, so using the library never pulls in a TLS
+/// backend you did not choose.
+Package {
+    name: "examples"
+    entry: "examples.pools.main"
+    deps: [
+        Dep { name: "dexpaprika", caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "tls.awslc", source: .Blood, allow_ffi: true, caps: [.Fs, .Random] }
+    ]
+}

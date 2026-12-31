@@ -1,0 +1,252 @@
+/// Response types. Fields the API adds later are ignored, and a field it may send as `null` or leave
+/// out is an `Option`.
+namespace dexpaprika
+
+@derive(std.Json, std.Eq, std.Show)
+pub struct Network {
+    pub id: str,
+    pub display_name: str,
+    pub volume_usd_24h: f64 = 0.0,
+    pub txns_24h: u64 = 0,
+    pub pools_count: u64 = 0,
+}
+
+@derive(std.Json, std.Eq, std.Show)
+pub struct Dex {
+    pub dex_id: str,
+    pub dex_name: str,
+    pub chain: str,
+    pub protocol: str = "",
+    pub volume_usd_24h: f64 = 0.0,
+    pub txns_24h: u64 = 0,
+    pub pools_count: u64 = 0,
+}
+
+@derive(std.Json, std.Eq, std.Show)
+pub struct Dexes { pub dexes: Vec<Dex> }
+
+/// Trading over one window, such as the last 24 hours.
+@derive(std.Json, std.Eq, std.Show)
+pub struct Activity {
+    pub volume_usd: Option<f64>,
+    pub buy_usd: Option<f64>,
+    pub sell_usd: Option<f64>,
+    pub buys: Option<u64>,
+    pub sells: Option<u64>,
+    pub txns: Option<u64>,
+    /// Price change over the window, in percent.
+    pub last_price_usd_change: Option<f64>,
+}
+
+@derive(std.Json, std.Eq, std.Show)
+pub struct PoolToken {
+    pub id: str,
+    pub chain: str = "",
+    pub name: str = "",
+    pub symbol: str = "",
+    pub decimals: Option<u64>,
+    pub fdv: Option<f64>,
+}
+
+@derive(std.Json, std.Eq, std.Show)
+pub struct Reserve {
+    pub token_id: str,
+    pub reserve: Option<f64>,
+    pub reserve_usd: Option<f64>,
+}
+
+@derive(std.Json, std.Eq, std.Show)
+pub struct Pool {
+    pub id: str,
+    pub chain: str,
+    pub dex_id: str,
+    pub dex_name: str = "",
+    pub base_token_id: str = "",
+    pub quote_token_id: str = "",
+    pub created_at: str = "",
+    pub fee: Option<f64>,
+    pub tokens: Vec<PoolToken> = [],
+    pub token_reserves: Vec<Reserve> = [],
+    pub liquidity_usd: Option<f64>,
+    pub last_price: Option<f64>,
+    pub last_price_usd: Option<f64>,
+    pub price_time: str = "",
+    @std.Json(rename: "24h") pub h24: Option<Activity>,
+    @std.Json(rename: "6h") pub h6: Option<Activity>,
+    @std.Json(rename: "1h") pub h1: Option<Activity>,
+    @std.Json(rename: "30m") pub m30: Option<Activity>,
+    @std.Json(rename: "15m") pub m15: Option<Activity>,
+    @std.Json(rename: "5m") pub m5: Option<Activity>,
+}
+
+@derive(std.Json, std.Eq, std.Show)
+pub struct TokenSummary {
+    pub price_usd: Option<f64>,
+    pub fdv: Option<f64>,
+    pub liquidity_usd: Option<f64>,
+    pub pools: Option<u64>,
+    @std.Json(rename: "24h") pub h24: Option<Activity>,
+    @std.Json(rename: "6h") pub h6: Option<Activity>,
+    @std.Json(rename: "1h") pub h1: Option<Activity>,
+    @std.Json(rename: "30m") pub m30: Option<Activity>,
+    @std.Json(rename: "15m") pub m15: Option<Activity>,
+    @std.Json(rename: "5m") pub m5: Option<Activity>,
+}
+
+@derive(std.Json, std.Eq, std.Show)
+pub struct Token {
+    pub id: str,
+    pub name: str,
+    pub symbol: str,
+    pub chain: str,
+    pub decimals: Option<u64>,
+    pub total_supply: Option<f64>,
+    pub description: str = "",
+    pub website: str = "",
+    pub added_at: str = "",
+    pub summary: Option<TokenSummary>,
+}
+
+/// One row of a pool search.
+@derive(std.Json, std.Eq, std.Show)
+pub struct PoolRow {
+    pub id: str,
+    pub chain: str,
+    pub dex_id: str,
+    pub dex_name: str = "",
+    pub created_at: str = "",
+    pub price_usd: Option<f64>,
+    pub liquidity_usd: Option<f64>,
+    pub volume_usd_24h: Option<f64>,
+    pub volume_usd_7d: Option<f64>,
+    pub volume_usd_30d: Option<f64>,
+    pub transactions_24h: Option<u64>,
+    pub price_change_percentage_5m: Option<f64>,
+    pub price_change_percentage_1h: Option<f64>,
+    pub price_change_percentage_6h: Option<f64>,
+    pub price_change_percentage_24h: Option<f64>,
+    pub price_change_percentage_48h: Option<f64>,
+    pub fee: Option<f64>,
+    pub tokens: Vec<PoolToken> = [],
+}
+
+@derive(std.Json, std.Eq, std.Show)
+pub struct PoolPage {
+    pub results: Vec<PoolRow>,
+    pub has_next_page: bool = false,
+    /// Pass it as `cursor` to read the next page, and change nothing else in the query.
+    pub next_cursor: Option<str>,
+}
+
+/// One row of a token search.
+@derive(std.Json, std.Eq, std.Show)
+pub struct TokenRow {
+    pub chain: str,
+    pub address: str,
+    pub created_at: str = "",
+    pub price_usd: Option<f64>,
+    pub price_change_percentage_24h: Option<f64>,
+    pub liquidity_usd: Option<f64>,
+    pub volume_usd_24h: Option<f64>,
+    pub volume_usd_7d: Option<f64>,
+    pub volume_usd_30d: Option<f64>,
+    pub fdv_usd: Option<f64>,
+    pub txns_24h: Option<u64>,
+}
+
+@derive(std.Json, std.Eq, std.Show)
+pub struct TokenPage {
+    pub results: Vec<TokenRow>,
+    pub has_next_page: bool = false,
+    pub next_cursor: Option<str>,
+}
+
+@derive(std.Json, std.Eq, std.Show)
+pub struct FoundToken {
+    pub id: str,
+    pub name: str,
+    pub symbol: str,
+    pub chain: str,
+    pub price_usd: Option<f64>,
+    pub liquidity_usd: Option<f64>,
+    pub volume_usd: Option<f64>,
+    pub price_usd_change: Option<f64>,
+}
+
+@derive(std.Json, std.Eq, std.Show)
+pub struct FoundPool {
+    pub id: str,
+    pub chain: str,
+    pub dex_id: str,
+    pub dex_name: str = "",
+    pub price_usd: Option<f64>,
+    pub volume_usd: Option<f64>,
+    pub transactions: Option<u64>,
+    pub tokens: Vec<PoolToken> = [],
+}
+
+@derive(std.Json, std.Eq, std.Show)
+pub struct Found {
+    pub tokens: Vec<FoundToken> = [],
+    pub pools: Vec<FoundPool> = [],
+    pub dexes: Vec<Dex> = [],
+}
+
+@derive(std.Json, std.Eq, std.Show)
+pub struct Price {
+    pub chain: str,
+    pub id: str,
+    pub price_usd: Option<f64>,
+    pub last_updated: str = "",
+}
+
+@derive(std.Json, std.Eq, std.Show)
+pub struct Candle {
+    pub time_open: str,
+    pub time_close: str,
+    pub open: f64,
+    pub high: f64,
+    pub low: f64,
+    pub close: f64,
+    pub volume: f64,
+}
+
+/// One point of an indicator. Which fields are set depends on the indicator.
+@derive(std.Json, std.Eq, std.Show)
+pub struct IndicatorPoint {
+    pub timestamp: str,
+    pub value: Option<f64>,
+    pub macd: Option<f64>,
+    pub signal: Option<f64>,
+    pub histogram: Option<f64>,
+    pub upper: Option<f64>,
+    pub middle: Option<f64>,
+    pub lower: Option<f64>,
+}
+
+@derive(std.Json, std.Eq, std.Show)
+pub struct Indicator {
+    pub indicator: str,
+    pub interval: str,
+    pub data: Vec<IndicatorPoint>,
+    pub has_next_page: bool = false,
+    pub next_cursor: Option<str>,
+}
+
+@derive(std.Json, std.Eq, std.Show, Copy)
+pub struct Stats {
+    pub chains: u64,
+    pub factories: u64,
+    pub pools: u64,
+    pub tokens: u64,
+}
+
+/// The plan and quota behind the key in use. `plan` is `keyless` when no key arrived.
+@derive(std.Json, std.Eq, std.Show)
+pub struct Usage {
+    pub plan: str,
+    pub requests_used: Option<u64>,
+    pub requests_left: Option<u64>,
+    pub period_started_at: str = "",
+    pub period_ends_at: str = "",
+}
