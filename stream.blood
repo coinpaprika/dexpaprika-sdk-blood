@@ -12,14 +12,7 @@ pub struct Tick {
     pub block_timestamp: Option<u64>,
 }
 
-/// Calls `on_tick` for each price update of one token until it returns `false`, the server ends the
-/// stream, or `limit` updates have arrived. Updates count against your quota, so set a `limit` while
-/// you try things out.
-///
-/// Without a key only a set of preview tokens streams; others fail with `preview_only`.
-///
-/// Returns how many updates were delivered. It does not reconnect: call it again when it returns.
-pub fn Client.stream_price(c: Client, network: str, address: str, limit: Option<u64>, on_tick: |Tick| -> bool) -> u64 needs { http.Client } fails { Error } {
+priv fn stream_ticks(c: Config, network: str, address: str, limit: Option<u64>, on_tick: |Tick| -> bool) -> u64 needs { http.Client } fails { Error } {
     let q = Query {}
     q_add(mut q, "method", "token_price")
     q_add(mut q, "chain", network)
@@ -50,7 +43,7 @@ pub fn Client.stream_price(c: Client, network: str, address: str, limit: Option<
 }
 
 priv fn stream_error(code: str, message: str) -> Error {
-    Error.Api { status: 200, code: code.clone(), message: message.clone(), required_tier: "" }
+    Error.Api { refusal: Refusal { status: 200, code: code.clone(), message: message.clone() } }
 }
 
 priv fn next_event(mut parser: http.SseParser, data: [u8], mut at: u64) -> Option<http.SseEvent> fails { Error } {

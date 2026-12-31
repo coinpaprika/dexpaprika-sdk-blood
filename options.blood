@@ -1,0 +1,194 @@
+/// What you can ask for. Every option has a default, so set only the ones you need.
+namespace dexpaprika
+
+/// What candles and indicators are computed for. A token's cover all its pools, and need a Dev plan
+/// or higher.
+@derive(std.Eq, std.Show)
+pub enum Market {
+    Pool { network: str, address: str },
+    Token { network: str, address: str },
+}
+
+/// The length of one candle.
+@derive(std.Eq, std.Show, Copy)
+pub enum Interval { M1, M5, M10, M15, M30, H1, H6, H12, H24 }
+
+priv fn interval_param(i: Interval) -> str {
+    match i {
+        Interval.M1 => "1m",
+        Interval.M5 => "5m",
+        Interval.M10 => "10m",
+        Interval.M15 => "15m",
+        Interval.M30 => "30m",
+        Interval.H1 => "1h",
+        Interval.H6 => "6h",
+        Interval.H12 => "12h",
+        Interval.H24 => "24h",
+    }
+}
+
+/// A moment, given as a distance from now or as Unix time.
+@derive(std.Eq, std.Show, Copy)
+pub enum Time {
+    SecondsAgo(u64),
+    Unix(u64),
+}
+
+pub fn Time.hours_ago(n: u64) -> Time { Time.SecondsAgo(n * 3600) }
+pub fn Time.days_ago(n: u64) -> Time { Time.SecondsAgo(n * 86_400) }
+
+priv fn time_param(t: Time) -> str {
+    match t {
+        Time.SecondsAgo(n) => "-${n}s",
+        Time.Unix(n) => "$n",
+    }
+}
+
+@derive(Copy)
+pub struct CandleOptions {
+    pub start: Time = Time.SecondsAgo(86_400),
+    pub end: Option<Time> = Option.None,
+    pub interval: Interval = Interval.H1,
+    /// Counted forward from `start`.
+    pub limit: u64 = 24,
+}
+
+/// For RSI, EMA and VWAP.
+@derive(Copy)
+pub struct LineOptions {
+    pub interval: Interval = Interval.H1,
+    pub limit: u64 = 100,
+    /// Window in candles. Left out, the API picks its usual one for the indicator.
+    pub period: Option<u64> = Option.None,
+}
+
+@derive(Copy)
+pub struct MacdOptions {
+    pub interval: Interval = Interval.H1,
+    pub limit: u64 = 100,
+    pub fast_period: u64 = 12,
+    pub slow_period: u64 = 26,
+    pub signal_period: u64 = 9,
+}
+
+/// For Bollinger Bands.
+@derive(Copy)
+pub struct BandOptions {
+    pub interval: Interval = Interval.H1,
+    pub limit: u64 = 100,
+    pub period: u64 = 20,
+    /// Band width in standard deviations.
+    pub std_dev: f64 = 2.0,
+}
+
+@derive(std.Eq, std.Show, Copy)
+pub enum PoolOrder {
+    Volume24h, Volume7d, Volume30d, Liquidity, Transactions24h, CreatedAt, Price,
+    Change5m, Change1h, Change6h, Change24h, Change48h,
+}
+
+priv fn PoolOrder.param(o: PoolOrder) -> str {
+    match o {
+        PoolOrder.Volume24h => "volume_usd_24h",
+        PoolOrder.Volume7d => "volume_usd_7d",
+        PoolOrder.Volume30d => "volume_usd_30d",
+        PoolOrder.Liquidity => "liquidity_usd",
+        PoolOrder.Transactions24h => "txns_24h",
+        PoolOrder.CreatedAt => "created_at",
+        PoolOrder.Price => "price_usd",
+        PoolOrder.Change5m => "price_change_percentage_5m",
+        PoolOrder.Change1h => "price_change_percentage_1h",
+        PoolOrder.Change6h => "price_change_percentage_6h",
+        PoolOrder.Change24h => "price_change_percentage_24h",
+        PoolOrder.Change48h => "price_change_percentage_48h",
+    }
+}
+
+@derive(std.Eq, std.Show, Copy)
+pub enum TokenOrder { Volume24h, Volume7d, Volume30d, Liquidity, Transactions24h, CreatedAt, Change24h, Fdv }
+
+priv fn TokenOrder.param(o: TokenOrder) -> str {
+    match o {
+        TokenOrder.Volume24h => "volume_usd_24h",
+        TokenOrder.Volume7d => "volume_usd_7d",
+        TokenOrder.Volume30d => "volume_usd_30d",
+        TokenOrder.Liquidity => "liquidity_usd",
+        TokenOrder.Transactions24h => "txns_24h",
+        TokenOrder.CreatedAt => "created_at",
+        TokenOrder.Change24h => "price_change_percentage_24h",
+        TokenOrder.Fdv => "fdv_usd",
+    }
+}
+
+pub struct PoolOptions {
+    /// Empty means every network.
+    pub networks: Vec<str> = [],
+    pub order: PoolOrder = PoolOrder.Volume24h,
+    /// Smallest or oldest first.
+    pub ascending: bool = false,
+    pub limit: u64 = 10,
+    /// `next_cursor` of the previous page. Needs an API key. `each_pool` does this for you.
+    pub cursor: Option<str> = Option.None,
+    pub min_volume_usd_24h: Option<f64> = Option.None,
+    pub min_liquidity_usd: Option<f64> = Option.None,
+    pub min_transactions_24h: Option<u64> = Option.None,
+    pub created_after: Option<Time> = Option.None,
+    pub created_before: Option<Time> = Option.None,
+    /// A `dex_id`, such as `uniswap_v3`.
+    pub dex: Option<str> = Option.None,
+    /// Only pools that hold this token. Works with exactly one network.
+    pub token: Option<str> = Option.None,
+}
+
+pub struct TokenOptions {
+    /// Empty means every network.
+    pub networks: Vec<str> = [],
+    pub order: TokenOrder = TokenOrder.Volume24h,
+    /// Smallest or oldest first.
+    pub ascending: bool = false,
+    pub limit: u64 = 10,
+    /// `next_cursor` of the previous page. Needs an API key. `each_token` does this for you.
+    pub cursor: Option<str> = Option.None,
+    pub min_volume_usd_24h: Option<f64> = Option.None,
+    pub min_liquidity_usd: Option<f64> = Option.None,
+    pub min_transactions_24h: Option<u64> = Option.None,
+    pub created_after: Option<Time> = Option.None,
+    pub created_before: Option<Time> = Option.None,
+}
+
+priv fn pools_path(o: PoolOptions) -> str fails { Error } {
+    let q = Query {}
+    q_add(mut q, "order_by", o.order.param())
+    if o.dex is .Some(dex) { q_add(mut q, "dex_name", dex) }
+    if o.token is .Some(token) { q_add(mut q, "token_address", token) }
+    if o.cursor is .Some(cursor) { q_add(mut q, "cursor", cursor) }
+    if o.ascending { q_add(mut q, "sort", "asc") }
+    q_add(mut q, "limit", "${o.limit}")
+    q_add_f64(mut q, "volume_usd_24h_min", o.min_volume_usd_24h)
+    q_add_f64(mut q, "liquidity_usd_min", o.min_liquidity_usd)
+    q_add_u64(mut q, "txns_24h_min", o.min_transactions_24h)
+    q_add_time(mut q, "created_after", o.created_after)
+    q_add_time(mut q, "created_before", o.created_before)
+    search_path("pools", o.networks, move q)?
+}
+
+priv fn tokens_path(o: TokenOptions) -> str fails { Error } {
+    let q = Query {}
+    q_add(mut q, "order_by", o.order.param())
+    if o.cursor is .Some(cursor) { q_add(mut q, "cursor", cursor) }
+    if o.ascending { q_add(mut q, "sort", "asc") }
+    q_add(mut q, "limit", "${o.limit}")
+    q_add_f64(mut q, "volume_usd_24h_min", o.min_volume_usd_24h)
+    q_add_f64(mut q, "liquidity_usd_min", o.min_liquidity_usd)
+    q_add_u64(mut q, "txns_24h_min", o.min_transactions_24h)
+    q_add_time(mut q, "created_after", o.created_after)
+    q_add_time(mut q, "created_before", o.created_before)
+    search_path("tokens", o.networks, move q)?
+}
+
+/// One network has its own endpoint, with more filters than the search across networks.
+priv fn search_path(what: str, networks: [str], move q: Query) -> str fails { Error } {
+    if networks.len() == 1 { return "/networks/${seg(networks[0])?}/$what/search${q.text}" }
+    q_add(mut q, "chains", commas(networks))
+    "/$what/search${q.text}"
+}

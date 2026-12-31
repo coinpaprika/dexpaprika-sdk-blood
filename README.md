@@ -33,19 +33,22 @@ The capabilities are the ones Blood's own `http` package asks for. This package 
 
 ## Quick start
 
-`main.blood`:
+A function says it needs `dexpaprika.Api`. You choose the key and the transport once, in `main`:
 
 ```blood
 namespace app
 
-pub fn main() -> u8 {
-    provide { tls.awslc.Sys, tls.awslc.Live, http.Client.Host } {
-        let dp = dexpaprika.Client.new()
+fn price(network: str, address: str) -> Option<f64> needs { dexpaprika.Api } fails { dexpaprika.Error } {
+    let token = dexpaprika.Api.token(network, address)?
+    let .Some(summary) = token.summary else { return .None }
+    summary.price_usd
+}
+
+pub fn main() -> u8 fails { std.sys.IoError } {
+    provide { tls.awslc.Sys, tls.awslc.Live, http.Client.Host, dexpaprika.Api.Live(dexpaprika.Config.new()) } {
         let weth = "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2"
-        let token = dp.token("ethereum", weth) catch { e => { std.sys.Stdio.eprintln("$e"); return 1 } }
-        if token.summary is .Some(s) && s.price_usd is .Some(price) {
-            std.sys.Stdio.eprintln("${token.symbol}: $$$price")
-        }
+        let usd = price("ethereum", weth) catch { e => { std.sys.Stdio.eprintln("$e"); return 1 } }
+        std.sys.Stdio.write_out("WETH: $$${usd ?? 0.0}\n")?
         0
     }
 }
@@ -53,11 +56,52 @@ pub fn main() -> u8 {
 
 `blood run app.main` prints a line like `WETH: $1634.8978165616634`.
 
+## What it covers
+
+| Operation | Returns |
+| --- | --- |
+| `networks()`, `dexes(network)`, `stats()` | What DexPaprika indexes |
+| `pools(options)`, `tokens(options)` | Pools and tokens by volume, liquidity, age or price change |
+| `pool(network, address)`, `token(network, address)` | One pool or token in full |
+| `prices(network, tokens)` | Prices of several tokens at once (needs a key) |
+| `candles(market)` | OHLCV candles of a pool or a token |
+| `rsi`, `ema`, `vwap`, `macd`, `bollinger` | Indicators of a pool or a token |
+| `search(text)` | Tokens, pools and DEXes by name, symbol or address |
+| `stream_price(...)` | Live price of one token |
+| `usage()` | Plan and remaining quota |
+
+Candles and indicators of a token need a Dev plan or higher; those of a pool don't. Pool transactions, and the transaction, reserve and candle streams, aren't wrapped yet. The [API docs](https://docs.dexpaprika.com) describe them.
+
+## Options
+
+Options are named fields with defaults, and choices are enums, so a wrong interval doesn't compile:
+
+```blood
+let page = dexpaprika.Api.pools(
+    networks: ["base"],
+    order: .CreatedAt,
+    min_liquidity_usd: .Some(100_000.0),
+)?
+let candles = dexpaprika.Api.candles(.Pool { network: "base", address: page.results[0].id.clone() }, interval: .M15, limit: 96)?
+```
+
+`each_pool` and `each_token` read page after page. Return `false` to stop:
+
+```blood
+let options = dexpaprika.PoolOptions { networks: ["base"], limit: 100 }
+let count = dexpaprika.each_pool(move options) { pool =>
+    std.sys.Stdio.eprintln(pool.id)
+    true
+}?
+```
+
+Paging needs an API key, and your plan sets how many pages you can read.
+
 ## Live prices
 
 ```blood
 let sol = "So11111111111111111111111111111111111111112"
-let updates = dp.stream_price("solana", sol, .Some(10)) { tick =>
+let updates = dexpaprika.Api.stream_price("solana", sol, .Some(10)) { tick =>
     std.sys.Stdio.eprintln("${tick.timestamp}  $$${tick.price}")
     true // return false to stop early
 }?
@@ -65,80 +109,62 @@ let updates = dp.stream_price("solana", sol, .Some(10)) { tick =>
 
 Without a key you can stream a set of preview tokens, SOL among them. A free key opens the rest. The stream doesn't reconnect by itself. When the call returns, call it again.
 
-## What it covers
-
-| Call | Returns |
-| --- | --- |
-| `networks()`, `dexes(network)`, `stats()` | What DexPaprika indexes |
-| `pools(search)`, `pools_on(network, search)` | Pools by volume, liquidity, age or price change |
-| `tokens(search)`, `tokens_on(network, search)` | Tokens by the same filters |
-| `pool(network, address)`, `token(network, address)` | One pool or token in full |
-| `prices(network, tokens)` | Prices of several tokens at once (needs a key) |
-| `pool_candles(...)`, `token_candles(...)` | OHLCV candles (token candles need a Dev plan or higher) |
-| `pool_indicator(...)`, `token_indicator(...)` | RSI, EMA, MACD, Bollinger Bands, VWAP (for a token, Dev or higher) |
-| `search(text)` | Tokens, pools and DEXes by name, symbol or address |
-| `stream_price(...)` | Live price of one token |
-| `usage()` | Plan and remaining quota |
-
-Pool transactions, and the transaction, reserve and candle streams, aren't wrapped yet. The [API docs](https://docs.dexpaprika.com) describe them.
-
-Filters are plain fields, and you set the ones you need:
-
-```blood
-let page = dp.pools_on("base", dexpaprika.Search {
-    limit: .Some(10),
-    liquidity_usd_min: .Some(100_000.0),
-    order_by: "created_at",
-})?
-```
-
-To read the next page, send the same search with `cursor` set to `page.next_cursor`.
-
 ## API keys
 
-```blood
-let dp = dexpaprika.Client.with_key(key) // free key
-let dp = dexpaprika.Client.pro(key)      // Dev, Pro and Enterprise keys
-```
+- `Config.new()`: no key
+- `Config.with_key(key)`: a free key from [console.dexpaprika.com](https://console.dexpaprika.com), which raises the limits
+- `Config.pro(key)`: a Dev, Pro or Enterprise key. These plans have their own hosts, and `Config.pro` uses them.
 
-A free key from [console.dexpaprika.com](https://console.dexpaprika.com) raises the limits. Dev, Pro and Enterprise keys have their own hosts, and `Client.pro` uses them. Plans and current limits are on the [pricing page](https://dexpaprika.com/api/pricing). `Client` can't be printed, which keeps the key out of your logs.
+Plans and current limits are on the [pricing page](https://dexpaprika.com/api/pricing).
 
-## Errors
+## Errors and retries
 
-Every call fails with one type, `dexpaprika.Error`:
+Every call fails with one type, `dexpaprika.Error`. Print it with `"$e"`, ask `e.status()` or `e.is_retryable()`, or match on it:
 
-- `Api { status, code, message, required_tier }`: the API answered with an error. `code` is machine-readable, such as `not_found`, `invalid_param` or `plan_required`.
+- `Api { refusal }`: the API answered with an error. `refusal` holds `status`, `code` (such as `not_found` or `plan_required`), `message`, and when they apply `param`, `required_tier` and `retry_after`.
 - `BadInput { value }`: the network or address was empty, `.` or `..`, so nothing was sent.
 - `Http { err }`: no usable answer, because of DNS, TLS, a timeout or a body that didn't decode.
+- `NotProvided { operation }`: a test layer left this operation out.
 
-Print it with `"$e"`, or match on it:
+This package doesn't retry by itself. Blood's `http` has a layer for that, which also respects `Retry-After`. Put it before `Api.Live`:
 
 ```blood
-let pool = dp.pool("base", address) catch {
-    e => { if e.status() is .Some(404) { return }; fail e }
+provide {
+    tls.awslc.Sys,
+    tls.awslc.Live,
+    http.Client.Host,
+    http.Client.Retry(http.RetryConfig.backoff(attempts: 4)),
+    dexpaprika.Api.Live(dexpaprika.Config.new()),
+} {
+    run()
+}
+```
+
+## Testing your code
+
+Write a layer with only the operations your code uses. No network and no JSON:
+
+```blood
+layer Fixed: dexpaprika.Api {
+    fn stats() -> dexpaprika.Stats fails { dexpaprika.Error } {
+        dexpaprika.Stats { chains: 35, factories: 1, pools: 2, tokens: 3 }
+    }
+}
+
+test "reads the chain count" {
+    provide { Fixed } {
+        assert dexpaprika.Api.stats()?.chains == 35
+    }
 }
 ```
 
 ## Security
 
 - TLS certificates are checked, and plain `http://` is refused, by Blood's `http.Client.Host`. It follows no redirects, so your key goes only to the host you set.
-- Error text never contains your key, and control characters are stripped from it.
+- The key is a `std.Redacted` value. Error text never contains it, and control characters are stripped from it.
 - Token names and symbols are written by whoever deployed the token. Escape them before you put them in HTML, a terminal or a prompt.
 
 Report a vulnerability as described in [SECURITY.md](SECURITY.md).
-
-## Testing your code
-
-Calls need only the `http.Client` service, so your tests can swap the network for Blood's stub:
-
-```blood
-test "reads the chain count" {
-    provide { http.Client.Stub(.empty()) } {
-        http.ClientStubCtrl.on_get("/stats", 200, r#"{"chains":35,"factories":1,"pools":2,"tokens":3}"#)
-        assert dexpaprika.Client.new().stats()?.chains == 35
-    }
-}
-```
 
 ## Examples
 

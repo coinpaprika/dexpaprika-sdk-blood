@@ -22,8 +22,8 @@ pub struct Dex {
     pub pools_count: u64 = 0,
 }
 
-@derive(std.Json, std.Eq, std.Show)
-pub struct Dexes { pub dexes: Vec<Dex> }
+@derive(std.Json)
+priv struct DexesBody { dexes: Vec<Dex> }
 
 /// Trading over one window, such as the last 24 hours.
 @derive(std.Json, std.Eq, std.Show)
@@ -162,7 +162,7 @@ pub struct TokenPage {
 }
 
 @derive(std.Json, std.Eq, std.Show)
-pub struct FoundToken {
+pub struct TokenMatch {
     pub id: str,
     pub name: str,
     pub symbol: str,
@@ -174,7 +174,7 @@ pub struct FoundToken {
 }
 
 @derive(std.Json, std.Eq, std.Show)
-pub struct FoundPool {
+pub struct PoolMatch {
     pub id: str,
     pub chain: str,
     pub dex_id: str,
@@ -185,10 +185,11 @@ pub struct FoundPool {
     pub tokens: Vec<PoolToken> = [],
 }
 
+/// What a text search found.
 @derive(std.Json, std.Eq, std.Show)
-pub struct Found {
-    pub tokens: Vec<FoundToken> = [],
-    pub pools: Vec<FoundPool> = [],
+pub struct Matches {
+    pub tokens: Vec<TokenMatch> = [],
+    pub pools: Vec<PoolMatch> = [],
     pub dexes: Vec<Dex> = [],
 }
 
@@ -211,27 +212,24 @@ pub struct Candle {
     pub volume: f64,
 }
 
-/// One point of an indicator. Which fields are set depends on the indicator.
+/// One point of RSI, EMA or VWAP.
 @derive(std.Json, std.Eq, std.Show)
-pub struct IndicatorPoint {
-    pub timestamp: str,
-    pub value: Option<f64>,
-    pub macd: Option<f64>,
-    pub signal: Option<f64>,
-    pub histogram: Option<f64>,
-    pub upper: Option<f64>,
-    pub middle: Option<f64>,
-    pub lower: Option<f64>,
-}
+pub struct LinePoint { pub timestamp: str, pub value: f64 }
 
 @derive(std.Json, std.Eq, std.Show)
-pub struct Indicator {
-    pub indicator: str,
-    pub interval: str,
-    pub data: Vec<IndicatorPoint>,
-    pub has_next_page: bool = false,
-    pub next_cursor: Option<str>,
-}
+pub struct MacdPoint { pub timestamp: str, pub macd: f64, pub signal: f64, pub histogram: f64 }
+
+@derive(std.Json, std.Eq, std.Show)
+pub struct BandPoint { pub timestamp: str, pub upper: f64, pub middle: f64, pub lower: f64 }
+
+@derive(std.Json)
+priv struct LineBody { data: Vec<LinePoint> }
+
+@derive(std.Json)
+priv struct MacdBody { data: Vec<MacdPoint> }
+
+@derive(std.Json)
+priv struct BandBody { data: Vec<BandPoint> }
 
 @derive(std.Json, std.Eq, std.Show, Copy)
 pub struct Stats {

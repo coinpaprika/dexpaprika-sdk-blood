@@ -5,14 +5,13 @@ namespace examples.price
 const SOL: str = "So11111111111111111111111111111111111111112"
 
 pub fn main() -> u8 {
-    provide { tls.awslc.Sys, tls.awslc.Live, http.Client.Host } {
+    provide { tls.awslc.Sys, tls.awslc.Live, http.Client.Host, dexpaprika.Api.Live(dexpaprika.Config.new()) } {
         let args = std.os.args()
         let network = if args.len() > 1 { args[0].clone() } else { "solana" }
         let address = if args.len() > 1 { args[1].clone() } else { SOL.clone() }
-        let dp = dexpaprika.Client.new()
-        dp.stream_price(network, address, .Some(10)) { tick =>
-            std.sys.Stdio.eprintln("${tick.timestamp}  $$${tick.price}")
-            true
+        dexpaprika.Api.stream_price(network, address, .Some(10)) { tick =>
+            // A closed pipe, such as `| head`, ends the stream.
+            (try std.sys.Stdio.write_out("${tick.timestamp}  $$${tick.price}\n")) is .Ok(_)
         } catch { e => { std.sys.Stdio.eprintln("$e"); return 1 } }
         0
     }

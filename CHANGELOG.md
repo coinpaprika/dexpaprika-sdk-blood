@@ -4,6 +4,7 @@
 
 First release, for Blood 0.0.28.
 
-- REST: networks, DEXes, pools, tokens, prices, candles, indicators, search, stats and usage.
-- Streaming: live price of one token.
-- Typed errors that keep the API's status, code and required plan.
+- `dexpaprika.Api`, a service with one operation per endpoint: networks, DEXes, pools, tokens, prices, candles, RSI, EMA, VWAP, MACD, Bollinger Bands, search, stats and usage.
+- `stream_price`: live price of one token.
+- `each_pool` and `each_token` read search results page after page.
+- Test layers need only the operations your code uses.

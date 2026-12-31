@@ -1,7 +1,7 @@
 /// DexPaprika API client: DEX pools, tokens, prices and candles across every network the API covers.
 ///
-/// Every call needs an `http.Client`, so a program picks the transport and a test swaps in
-/// `http.Client.Stub`. Docs: https://docs.dexpaprika.com
+/// Ask for `needs { dexpaprika.Api }` where you use it, and provide `dexpaprika.Api.Live(config)` once,
+/// in `main`. Docs: https://docs.dexpaprika.com
 namespace dexpaprika
 
 /// Hosts for keyless callers and free keys.
@@ -13,43 +13,59 @@ pub const STREAMING_PRO_URL: str = "https://streaming-pro.dexpaprika.com"
 
 pub const VERSION: str = "0.1.0"
 
-/// Connection settings. Has no `Show`, so a key cannot end up in a log line by accident.
-pub struct Client {
+/// Which hosts to call and with which key. The key is redacted, so printing it shows no secret.
+pub struct Config {
     pub api_url: str = API_URL,
     pub streaming_url: str = STREAMING_URL,
-    priv key: Option<str> = Option.None,
+    priv key: Option<std.Redacted<str>> = Option.None,
 }
 
-/// A client without an API key.
-pub fn Client.new() -> Client { Client {} }
+/// No API key.
+pub fn Config.new() -> Config { Config {} }
 
-/// A client for a free key from https://console.dexpaprika.com.
-pub fn Client.with_key(key: str) -> Client {
-    Client { key: .Some(key.clone()) }
+/// A free key from https://console.dexpaprika.com.
+pub fn Config.with_key(key: str) -> Config {
+    Config { key: .Some(std.Redacted.new(key.clone())) }
 }
 
-/// A client for a Dev, Pro or Enterprise key. Those plans have their own hosts.
-pub fn Client.pro(key: str) -> Client {
-    Client { api_url: API_PRO_URL, streaming_url: STREAMING_PRO_URL, key: .Some(key.clone()) }
+/// A Dev, Pro or Enterprise key. Those plans have their own hosts.
+pub fn Config.pro(key: str) -> Config {
+    Config { api_url: API_PRO_URL, streaming_url: STREAMING_PRO_URL, key: .Some(std.Redacted.new(key.clone())) }
 }
 
 /// Why a call failed.
 pub enum Error {
-    /// The API answered with an error status. `code` is its machine-readable `error` field, such as
-    /// `not_found`, `invalid_param` or `plan_required`, and `required_tier` is set when a paid plan
-    /// is needed.
-    Api { status: u16, code: str, message: str, required_tier: str },
+    /// The API answered with an error status.
+    Api { refusal: Refusal },
     /// The call was not sent, because a network or an address was empty, `.` or `..`.
     BadInput { value: str },
     /// No usable answer: DNS, TLS, timeout, or a body that does not decode.
     Http { err: http.ClientError },
+    /// A test layer that leaves this operation out was asked for it. `Api.Live` never fails this way.
+    NotProvided { operation: str },
+}
+
+/// What the API said when it refused a call.
+@derive(std.Eq)
+pub struct Refusal {
+    pub status: u16,
+    /// Machine-readable, such as `not_found`, `invalid_param` or `plan_required`.
+    pub code: str,
+    pub message: str,
+    /// The parameter at fault, when one is.
+    pub param: Option<str> = Option.None,
+    /// The plan that includes what you asked for, such as `dev`.
+    pub required_tier: Option<str> = Option.None,
+    /// Seconds to wait before the next try, on a 429.
+    pub retry_after: Option<u64> = Option.None,
 }
 
 /// One line for a log or a terminal.
 pub fn Error.describe(e: Error) -> str {
     match e {
-        Error.Api { status, code, message, .. } => "DexPaprika answered $status ${printable(code)}: ${printable(message)}",
+        Error.Api { refusal: r } => "DexPaprika answered ${r.status} ${printable(r.code)}: ${printable(r.message)}",
         Error.BadInput { value } => "'$value' is not a network or an address",
+        Error.NotProvided { operation } => "this test layer does not provide $operation",
         Error.Http { err } => err.describe(),
     }
 }
@@ -61,9 +77,18 @@ impl std.Show for Error {
 /// The HTTP status, when the API answered at all.
 pub fn Error.status(e: Error) -> Option<u16> {
     match e {
-        Error.Api { status, .. } => .Some(status),
-        Error.BadInput { .. } => .None,
+        Error.Api { refusal } => .Some(refusal.status),
+        Error.BadInput { .. } | Error.NotProvided { .. } => .None,
         Error.Http { err } => err.status(),
+    }
+}
+
+/// Whether the same call can work later: a rate limit, an outage or a lost connection.
+pub fn Error.is_retryable(e: Error) -> bool {
+    match e {
+        Error.Api { refusal } => refusal.status == 429 || refusal.status >= 500,
+        Error.Http { err } => err.is_retryable(),
+        Error.BadInput { .. } | Error.NotProvided { .. } => false,
     }
 }
 
@@ -71,15 +96,18 @@ pub fn Error.status(e: Error) -> Option<u16> {
 priv struct ErrorBody {
     error: str = "",
     message: str = "",
-    required_tier: str = "",
+    param: Option<str>,
+    required_tier: Option<str>,
+    retry_after: Option<u64>,
 }
 
 priv fn api_error(status: u16, body: [u8]) -> Error {
     // A proxy in front of the API can answer with HTML. Its body is no use in an error line.
-    let unread = Error.Api { status, code: "", message: "unexpected response body", required_tier: "" }
+    let unread = Error.Api { refusal: Refusal { status, code: "", message: "unexpected response body" } }
     let text = std.text.from_utf8_slice(body) catch { std.Malformed { .. } => return unread }
     let b = std.json.decode<ErrorBody>(text) catch { std.json.Bad { .. } => return unread }
-    Error.Api { status, code: b.error.clone(), message: b.message.clone(), required_tier: b.required_tier.clone() }
+    let ErrorBody { error, message, param, required_tier, retry_after } = move b
+    Error.Api { refusal: Refusal { status, code: error, message, param, required_tier, retry_after } }
 }
 
 priv fn from_http(err: http.ClientError) -> Error {
@@ -90,12 +118,12 @@ priv fn from_http(err: http.ClientError) -> Error {
 }
 
 /// The request for `url`, with the key alone in `Authorization` when there is one.
-priv fn request(c: Client, url: str) -> http.ClientRequest fails { Error } {
+priv fn request(c: Config, url: str) -> http.ClientRequest fails { Error } {
     try {
         let req = http.ClientRequest.get(url)
             .with_header("Accept", "application/json")?
             .with_header("User-Agent", "dexpaprika-sdk-blood/$VERSION")?
-        if c.key is .Some(key) { req.with_header("Authorization", key)? } else { req }
+        if c.key is .Some(key) { req.with_header("Authorization", key.expose())? } else { req }
     } catch {
         // Only a key with a line break or another control character gets here.
         err => fail Error.Http { err: http.ClientError.Request {
@@ -104,7 +132,7 @@ priv fn request(c: Client, url: str) -> http.ClientRequest fails { Error } {
     }
 }
 
-priv fn get<T: std.Json>(c: Client, path: str) -> T needs { http.Client } fails { Error } {
+priv fn get<T: std.Json>(c: Config, path: str) -> T needs { http.Client } fails { Error } {
     let req = request(c, "${c.api_url}$path")?
     try {
         http.Client.execute(req)?.filter_status_ok()?.json<T>()?
@@ -131,8 +159,21 @@ priv fn printable(s: str) -> str {
     r
 }
 
+priv fn commas(xs: [str]) -> str {
+    let r = ""
+    for x in xs {
+        if !r.is_empty() { r.push(",") }
+        r.push(x)
+    }
+    r
+}
+
 /// Query string under construction. Empty values are left out.
 priv struct Query { text: str = "" }
+
+priv fn q_add_time(mut q: Query, name: str, value: Option<Time>) {
+    if value is .Some(t) { q_add(mut q, name, time_param(t)) }
+}
 
 priv fn q_add(mut q: Query, name: str, value: str) {
     if value.is_empty() { return }

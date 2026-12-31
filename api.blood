@@ -1,0 +1,182 @@
+/// The API as a service, one operation per endpoint. Plans and limits:
+/// https://dexpaprika.com/api/pricing
+namespace dexpaprika
+
+/// DexPaprika. `Api.Live` answers from the network. In a test, write a layer with only the operations
+/// the code under test uses; the rest fail with `Error.NotProvided`.
+pub shareable service Api {
+    /// Networks the API covers.
+    fn networks() -> Vec<Network> fails { Error } { fail Error.NotProvided { operation: "networks" } }
+    /// DEXes on one network. `page` starts at 1.
+    fn dexes(network: str, page: u64 = 1, limit: u64 = 50) -> Vec<Dex> fails { Error } { fail Error.NotProvided { operation: "dexes" } }
+    /// One pool with its tokens, reserves, price and activity.
+    fn pool(network: str, address: str) -> Pool fails { Error } { fail Error.NotProvided { operation: "pool" } }
+    /// One token with its price and activity across all its pools.
+    fn token(network: str, address: str) -> Token fails { Error } { fail Error.NotProvided { operation: "token" } }
+    /// Pools by volume, liquidity, age or price change.
+    fn pools(options: PoolOptions = PoolOptions {}) -> PoolPage fails { Error } { fail Error.NotProvided { operation: "pools" } }
+    /// Tokens by volume, liquidity, age, price change or valuation.
+    fn tokens(options: TokenOptions = TokenOptions {}) -> TokenPage fails { Error } { fail Error.NotProvided { operation: "tokens" } }
+    /// Tokens, pools and DEXes matching a name, symbol or address.
+    fn search(text: str) -> Matches fails { Error } { fail Error.NotProvided { operation: "search" } }
+    /// Current USD prices of several tokens on one network. Needs an API key; a free one is enough.
+    fn prices(network: str, tokens: [str]) -> Vec<Price> fails { Error } { fail Error.NotProvided { operation: "prices" } }
+    /// OHLCV candles, oldest first.
+    fn candles(market: Market, options: CandleOptions = CandleOptions {}) -> Vec<Candle> fails { Error } { fail Error.NotProvided { operation: "candles" } }
+    /// Relative strength index.
+    fn rsi(market: Market, options: LineOptions = LineOptions {}) -> Vec<LinePoint> fails { Error } { fail Error.NotProvided { operation: "rsi" } }
+    /// Exponential moving average.
+    fn ema(market: Market, options: LineOptions = LineOptions {}) -> Vec<LinePoint> fails { Error } { fail Error.NotProvided { operation: "ema" } }
+    /// Volume-weighted average price.
+    fn vwap(market: Market, options: LineOptions = LineOptions {}) -> Vec<LinePoint> fails { Error } { fail Error.NotProvided { operation: "vwap" } }
+    /// MACD line, signal and histogram.
+    fn macd(market: Market, options: MacdOptions = MacdOptions {}) -> Vec<MacdPoint> fails { Error } { fail Error.NotProvided { operation: "macd" } }
+    /// Bollinger Bands.
+    fn bollinger(market: Market, options: BandOptions = BandOptions {}) -> Vec<BandPoint> fails { Error } { fail Error.NotProvided { operation: "bollinger" } }
+    /// Totals over everything DexPaprika indexes.
+    fn stats() -> Stats fails { Error } { fail Error.NotProvided { operation: "stats" } }
+    /// Plan and remaining quota. The way to confirm that a key arrived.
+    fn usage() -> Usage fails { Error } { fail Error.NotProvided { operation: "usage" } }
+    /// Calls `on_tick` for each price update of one token until it returns `false`, the server ends the
+    /// stream, or `limit` updates have arrived. Returns how many arrived.
+    ///
+    /// Without a key only a set of preview tokens streams; others fail with `preview_only`. Updates
+    /// count against your quota. The stream does not reconnect: call it again when it returns.
+    fn stream_price(network: str, address: str, limit: Option<u64>, on_tick: |Tick| -> bool) -> u64 fails { Error } { fail Error.NotProvided { operation: "stream_price" } }
+}
+
+/// Answers from the DexPaprika API over the `http.Client` you provide.
+pub layer Api.Live(move config: Config): Api needs { http.Client } {
+    fn networks() -> Vec<Network> fails { Error } {
+        get<Vec<Network>>(config, "/networks")?
+    }
+    fn dexes(network: str, page: u64, limit: u64) -> Vec<Dex> fails { Error } {
+        get<DexesBody>(config, "/networks/${seg(network)?}/dexes?page=$page&limit=$limit")?.dexes
+    }
+    fn pool(network: str, address: str) -> Pool fails { Error } {
+        get<Pool>(config, "/networks/${seg(network)?}/pools/${seg(address)?}")?
+    }
+    fn token(network: str, address: str) -> Token fails { Error } {
+        get<Token>(config, "/networks/${seg(network)?}/tokens/${seg(address)?}")?
+    }
+    fn pools(options: PoolOptions) -> PoolPage fails { Error } {
+        get<PoolPage>(config, pools_path(options)?)?
+    }
+    fn tokens(options: TokenOptions) -> TokenPage fails { Error } {
+        get<TokenPage>(config, tokens_path(options)?)?
+    }
+    fn search(text: str) -> Matches fails { Error } {
+        let q = Query {}
+        q_add(mut q, "query", text)
+        get<Matches>(config, "/search${q.text}")?
+    }
+    fn prices(network: str, tokens: [str]) -> Vec<Price> fails { Error } {
+        let q = Query {}
+        q_add(mut q, "tokens", commas(tokens))
+        get<Vec<Price>>(config, "/networks/${seg(network)?}/multi/prices${q.text}")?
+    }
+    fn candles(market: Market, options: CandleOptions) -> Vec<Candle> fails { Error } {
+        get<Vec<Candle>>(config, candles_path(market, options)?)?
+    }
+    fn rsi(market: Market, options: LineOptions) -> Vec<LinePoint> fails { Error } {
+        get<LineBody>(config, line_path(market, "rsi", options)?)?.data
+    }
+    fn ema(market: Market, options: LineOptions) -> Vec<LinePoint> fails { Error } {
+        get<LineBody>(config, line_path(market, "ema", options)?)?.data
+    }
+    fn vwap(market: Market, options: LineOptions) -> Vec<LinePoint> fails { Error } {
+        get<LineBody>(config, line_path(market, "vwap", options)?)?.data
+    }
+    fn macd(market: Market, options: MacdOptions) -> Vec<MacdPoint> fails { Error } {
+        get<MacdBody>(config, macd_path(market, options)?)?.data
+    }
+    fn bollinger(market: Market, options: BandOptions) -> Vec<BandPoint> fails { Error } {
+        get<BandBody>(config, bands_path(market, options)?)?.data
+    }
+    fn stats() -> Stats fails { Error } {
+        get<Stats>(config, "/stats")?
+    }
+    fn usage() -> Usage fails { Error } {
+        get<Usage>(config, "/usage")?
+    }
+    fn stream_price(network: str, address: str, limit: Option<u64>, on_tick: |Tick| -> bool) -> u64 fails { Error } {
+        stream_ticks(config, network, address, limit, on_tick)?
+    }
+}
+
+/// Calls `on_pool` for every pool that matches, page after page, until it returns `false` or there are
+/// no more. Returns how many it delivered. How many pages you can read depends on your plan.
+pub fn each_pool(move options: PoolOptions, on_pool: |PoolRow| -> bool) -> u64 needs { Api } fails { Error } {
+    let seen: u64 = 0
+    while true {
+        let page = Api.pools(options)?
+        for row in page.results {
+            seen += 1
+            if !on_pool(row) { return seen }
+        }
+        if !page.has_next_page || page.next_cursor is .None { return seen }
+        options.cursor = page.next_cursor.clone()
+    }
+    seen
+}
+
+/// `each_pool`, for tokens.
+pub fn each_token(move options: TokenOptions, on_token: |TokenRow| -> bool) -> u64 needs { Api } fails { Error } {
+    let seen: u64 = 0
+    while true {
+        let page = Api.tokens(options)?
+        for row in page.results {
+            seen += 1
+            if !on_token(row) { return seen }
+        }
+        if !page.has_next_page || page.next_cursor is .None { return seen }
+        options.cursor = page.next_cursor.clone()
+    }
+    seen
+}
+
+priv fn market_path(m: Market) -> str fails { Error } {
+    match m {
+        Market.Pool { network, address } => "/networks/${seg(network)?}/pools/${seg(address)?}",
+        Market.Token { network, address } => "/networks/${seg(network)?}/tokens/${seg(address)?}",
+    }
+}
+
+priv fn candles_path(m: Market, o: CandleOptions) -> str fails { Error } {
+    let q = Query {}
+    q_add_time(mut q, "start", .Some(o.start))
+    q_add_time(mut q, "end", o.end)
+    q_add(mut q, "interval", interval_param(o.interval))
+    q_add(mut q, "limit", "${o.limit}")
+    "${market_path(m)?}/ohlcv${q.text}"
+}
+
+/// The part every indicator shares.
+priv fn indicator_query(name: str, interval: Interval, limit: u64) -> Query {
+    let q = Query {}
+    q_add(mut q, "indicator", name)
+    q_add(mut q, "interval", interval_param(interval))
+    q_add(mut q, "limit", "$limit")
+    q
+}
+
+priv fn line_path(m: Market, name: str, o: LineOptions) -> str fails { Error } {
+    let q = indicator_query(name, o.interval, o.limit)
+    q_add_u64(mut q, "period", o.period)
+    "${market_path(m)?}/indicators${q.text}"
+}
+
+priv fn macd_path(m: Market, o: MacdOptions) -> str fails { Error } {
+    let q = indicator_query("macd", o.interval, o.limit)
+    q_add(mut q, "fast_period", "${o.fast_period}")
+    q_add(mut q, "slow_period", "${o.slow_period}")
+    q_add(mut q, "signal_period", "${o.signal_period}")
+    "${market_path(m)?}/indicators${q.text}"
+}
+
+priv fn bands_path(m: Market, o: BandOptions) -> str fails { Error } {
+    let q = indicator_query("bbands", o.interval, o.limit)
+    q_add(mut q, "period", "${o.period}")
+    q_add(mut q, "std_dev", "${o.std_dev}")
+    "${market_path(m)?}/indicators${q.text}"
+}

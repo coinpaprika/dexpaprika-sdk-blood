@@ -6,45 +6,55 @@ namespace examples.check
 const POOL: str = "0x88e6a0c2ddd26feeb64f039a2c41296fcb3f5640"
 const WETH: str = "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2"
 
-priv fn report<T>(name: str, move r: Result<T, dexpaprika.Error>, say: |T| -> str) -> u64 needs { std.sys.Stdio } {
+priv fn report<T>(name: str, move r: Result<T, dexpaprika.Error>, say: |T| -> str) -> u64 needs { std.sys.Stdio } fails { std.sys.IoError } {
     match r {
-        .Ok(v) => { std.sys.Stdio.eprintln("ok    $name  ${say(v)}"); 0 }
+        .Ok(v) => { std.sys.Stdio.write_out("ok    $name  ${say(v)}\n")?; 0 }
         .Err(e) => {
-            std.sys.Stdio.eprintln("fail  $name  $e")
+            std.sys.Stdio.write_out("fail  $name  $e\n")?
             // A plan that doesn't include an endpoint is an answer, not a broken client.
             if e.status() is .Some(s) && (s == 401 || s == 403) { 0 } else { 1 }
         }
     }
 }
 
-pub fn main() -> u8 {
-    provide { tls.awslc.Sys, tls.awslc.Live, http.Client.Host } {
-        let dp = if std.sys.Env.var("DEXPAPRIKA_PRO_API_KEY") is .Some(key) {
-            dexpaprika.Client.pro(key)
-        } else if std.sys.Env.var("DEXPAPRIKA_API_KEY") is .Some(key) {
-            dexpaprika.Client.with_key(key)
-        } else {
-            dexpaprika.Client.new()
-        }
-        let busy = dexpaprika.Search { limit: .Some(20), volume_usd_24h_min: .Some(1_000_000.0), order_by: "liquidity_usd" }
+priv fn config() -> dexpaprika.Config needs { std.sys.Env } {
+    if std.sys.Env.var("DEXPAPRIKA_PRO_API_KEY") is .Some(key) { return dexpaprika.Config.pro(key) }
+    if std.sys.Env.var("DEXPAPRIKA_API_KEY") is .Some(key) { return dexpaprika.Config.with_key(key) }
+    dexpaprika.Config.new()
+}
+
+priv fn check(m: dexpaprika.Market, name: str) -> u64 needs { dexpaprika.Api, std.sys.Stdio } fails { std.sys.IoError } {
+    let bad: u64 = 0
+    bad += report("$name candles", try dexpaprika.Api.candles(m)) { v => "${v.len()}" }?
+    bad += report("$name rsi", try dexpaprika.Api.rsi(m)) { v => "${v.len()}" }?
+    bad += report("$name ema", try dexpaprika.Api.ema(m, limit: 5, period: .Some(21))) { v => "${v.len()}" }?
+    bad += report("$name vwap", try dexpaprika.Api.vwap(m, interval: .H6, limit: 5)) { v => "${v.len()}" }?
+    bad += report("$name macd", try dexpaprika.Api.macd(m, limit: 5)) { v => "${v.len()}" }?
+    bad += report("$name bollinger", try dexpaprika.Api.bollinger(m, limit: 5)) { v => "${v.len()}" }?
+    bad
+}
+
+pub fn main() -> u8 needs { std.sys.Env } fails { std.sys.IoError } {
+    provide { tls.awslc.Sys, tls.awslc.Live, http.Client.Host, dexpaprika.Api.Live(config()) } {
+        let day = dexpaprika.Time.days_ago(1)
         let bad: u64 = 0
-        bad += report("networks", try dp.networks()) { v => "${v.len()} networks" }
-        bad += report("dexes", try dp.dexes("solana")) { v => "${v.dexes.len()} dexes" }
-        bad += report("pool", try dp.pool("ethereum", POOL)) { v => "$$${v.last_price_usd ?? 0.0}" }
-        bad += report("pool_candles", try dp.pool_candles("ethereum", POOL)) { v => "${v.len()} candles" }
-        bad += report("pool_indicator", try dp.pool_indicator("ethereum", POOL)) { v => "${v.data.len()} points" }
-        bad += report("token", try dp.token("ethereum", WETH)) { v => v.symbol.clone() }
-        bad += report("token_candles", try dp.token_candles("ethereum", WETH)) { v => "${v.len()} candles" }
-        bad += report("token_indicator", try dp.token_indicator("ethereum", WETH)) { v => "${v.data.len()} points" }
-        bad += report("search", try dp.search("bonk")) { v => "${v.tokens.len()} tokens" }
-        bad += report("prices", try dp.prices("ethereum", [WETH.clone()])) { v => "${v.len()} prices" }
-        bad += report("pools", try dp.pools(busy)) { v => "${v.results.len()} pools" }
-        bad += report("pools_on", try dp.pools_on("base", busy)) { v => "${v.results.len()} pools" }
-        bad += report("tokens", try dp.tokens(busy)) { v => "${v.results.len()} tokens" }
-        bad += report("tokens_on", try dp.tokens_on("solana", busy)) { v => "${v.results.len()} tokens" }
-        bad += report("stats", try dp.stats()) { v => "${v.chains} chains" }
-        bad += report("usage", try dp.usage()) { v => "plan ${v.plan}" }
-        bad += report("stream_price", try dp.stream_price("ethereum", WETH, .Some(2)) { _ => true }) { v => "$v updates" }
+        bad += report("networks", try dexpaprika.Api.networks()) { v => "${v.len()}" }?
+        bad += report("dexes", try dexpaprika.Api.dexes("base")) { v => "${v.len()}" }?
+        bad += report("pool", try dexpaprika.Api.pool("ethereum", POOL)) { v => "$$${v.last_price_usd ?? 0.0}" }?
+        bad += report("token", try dexpaprika.Api.token("ethereum", WETH)) { v => v.symbol.clone() }?
+        bad += report("search", try dexpaprika.Api.search("bonk")) { v => "${v.tokens.len()} tokens" }?
+        bad += report("prices", try dexpaprika.Api.prices("ethereum", [WETH])) { v => "${v.len()}" }?
+        bad += report("pools", try dexpaprika.Api.pools(order: .Liquidity, min_volume_usd_24h: .Some(1_000_000.0))) { v => "${v.results.len()}" }?
+        bad += report("pools on base, new", try dexpaprika.Api.pools(networks: ["base"], order: .CreatedAt, created_after: .Some(day))) { v => "${v.results.len()}" }?
+        bad += report("pools with WETH", try dexpaprika.Api.pools(networks: ["ethereum"], token: .Some(WETH.clone()), dex: .Some("uniswap_v3"))) { v => "${v.results.len()}" }?
+        bad += report("tokens", try dexpaprika.Api.tokens(networks: ["base", "solana"], order: .Fdv, min_liquidity_usd: .Some(1_000_000.0))) { v => "${v.results.len()}" }?
+        let rows = try dexpaprika.each_pool(dexpaprika.PoolOptions { networks: ["base"], limit: 5 }) { _ => false }
+        bad += report("each_pool, stopped at one", move rows) { v => "$v" }?
+        bad += report("stats", try dexpaprika.Api.stats()) { v => "${v.chains} chains" }?
+        bad += report("usage", try dexpaprika.Api.usage()) { v => "plan ${v.plan}" }?
+        bad += check(.Pool { network: "ethereum", address: POOL }, "pool")?
+        bad += check(.Token { network: "ethereum", address: WETH }, "token")?
+        bad += report("stream_price", try dexpaprika.Api.stream_price("ethereum", WETH, .Some(2)) { _ => true }) { v => "$v updates" }?
         if bad == 0 { 0 } else { 1 }
     }
 }
